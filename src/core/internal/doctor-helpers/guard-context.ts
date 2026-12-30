@@ -24,6 +24,7 @@ import {
   guardAvailabilityCheck,
   isEmptyOnServer,
   isProvenClientWrite,
+  type ValueEvaluation,
 } from "./server-values.js";
 import { isClientOnlyCallback, isClientOnlyNuxtHookCallback } from "./nuxt-hooks.js";
 import {
@@ -167,7 +168,11 @@ export function isShortCircuitedByClientGuard(
   return parent.operator === "&&" && isClientGuardTest(parent.left, context);
 }
 
-export function isTruthyOnServer(node: MaybeNode, context: GuardContext): boolean {
+export function isTruthyOnServer(
+  node: MaybeNode,
+  context: GuardContext,
+  evaluation?: ValueEvaluation,
+): boolean {
   const value = unwrapExpression(node, TYPE_AND_PARENS);
   if (
     !context.initialRender &&
@@ -176,9 +181,12 @@ export function isTruthyOnServer(node: MaybeNode, context: GuardContext): boolea
   )
     return true;
   if (value?.type === "UnaryExpression" && value.operator === "!")
-    return isEmptyOnServer(value.argument, context);
+    return isEmptyOnServer(value.argument, context, evaluation);
   if (value?.type === "LogicalExpression" && value.operator === "||")
-    return isTruthyOnServer(value.left, context) || isTruthyOnServer(value.right, context);
+    return (
+      isTruthyOnServer(value.left, context, evaluation) ||
+      isTruthyOnServer(value.right, context, evaluation)
+    );
   const name = getRuntimeFlagName(value);
   return name === "import.meta.server" || name === "process.server";
 }
@@ -204,7 +212,11 @@ export function isBrowserGlobalAvailabilityGuarded(node: Identifier, source: str
   );
 }
 
-export function isAfterServerExit(node: Node, context: GuardContext): boolean {
+export function isAfterServerExit(
+  node: Node,
+  context: GuardContext,
+  evaluation?: ValueEvaluation,
+): boolean {
   let child = node;
   for (const parent of getDoctorParents(node)) {
     if (isFunctionNode(parent)) return false;
@@ -215,7 +227,7 @@ export function isAfterServerExit(node: Node, context: GuardContext): boolean {
         if (
           statement.type === "IfStatement" &&
           alwaysExits(statement.consequent) &&
-          isTruthyOnServer(statement.test, context)
+          isTruthyOnServer(statement.test, context, evaluation)
         )
           return true;
       }

@@ -422,6 +422,7 @@ export function isProvenClientWrite(node: Node, context: GuardContext): boolean 
 export function returnsDefinedOnServer(initializer: FunctionNode, source: string): boolean {
   const context = { source };
   const evaluation = newEvaluation();
+  const emptiness = newEvaluation();
   function defined(node: MaybeNode): boolean {
     const value = unwrapExpression(node, TYPE_AND_PARENS);
     return !!value && evaluateOnce(value, evaluation, () => isValueDefined(value));
@@ -437,17 +438,17 @@ export function returnsDefinedOnServer(initializer: FunctionNode, source: string
       case "Identifier":
         return defined(constInitializer(value));
       case "ConditionalExpression":
-        return isEmptyOnServer(value.test, context)
+        return isEmptyOnServer(value.test, context, emptiness)
           ? defined(value.alternate)
-          : isTruthyOnServer(value.test, context)
+          : isTruthyOnServer(value.test, context, emptiness)
             ? defined(value.consequent)
             : defined(value.consequent) && defined(value.alternate);
       case "LogicalExpression":
         if (value.operator === "??") return defined(value.right);
         if (!defined(value.left)) return false;
         return (
-          (value.operator === "&&" && isEmptyOnServer(value.left, context)) ||
-          (value.operator === "||" && isTruthyOnServer(value.left, context)) ||
+          (value.operator === "&&" && isEmptyOnServer(value.left, context, emptiness)) ||
+          (value.operator === "||" && isTruthyOnServer(value.left, context, emptiness)) ||
           defined(value.right)
         );
       default:
@@ -485,7 +486,7 @@ export function functionResultIsEmptyOnServer(
     (statement) =>
       !statement.argument ||
       isEmptyOnServer(statement.argument, context, evaluation) ||
-      isAfterServerExit(statement, context) ||
+      isAfterServerExit(statement, context, evaluation) ||
       getDoctorParents(statement).some(
         (parent) =>
           parent.type === "IfStatement" &&

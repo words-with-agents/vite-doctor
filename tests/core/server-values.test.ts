@@ -106,3 +106,27 @@ test("availability checks count only after the initial render", async () => {
   expect(await clientOnly(source)).toEqual([true]);
   expect(await clientOnly(source, { initialRender: true })).toEqual([false]);
 });
+
+test("early returns in shared computed guards read each member once", async () => {
+  const source = `
+    import { computed } from "vue";
+    const v0 = computed(() => true);
+    ${sharedValues(
+      8,
+      (_, a, b) => `computed(() => {
+      if (!${a}.value) return false;
+      if (!${b}.value) return false;
+      return true;
+    })`,
+    )}
+    if (v8.value) probe();
+  `;
+  const reads: unknown[] = [];
+  const emptyOnServer = (node: unknown) => {
+    reads.push(node);
+    return false;
+  };
+  expect(await clientOnly(source, { emptyOnServer })).toEqual([false]);
+  expect(reads).toHaveLength(17);
+  expect(new Set(reads).size).toBe(reads.length);
+});
