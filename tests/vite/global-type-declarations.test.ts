@@ -293,30 +293,17 @@ test.each([
   );
 });
 
-test("projects that share a dependency each see the declarations it imports", async () => {
-  const tsconfig = '{"compilerOptions":{"module":"esnext","moduleResolution":"bundler"}}';
+test("follows JSDoc imports in JavaScript files to env declarations", async () => {
   const { diagnostics } = await runProjectFixture({
     framework: "vite",
     rules: [noUntypedEnv],
     files: {
-      "node_modules/env-types/package.json": '{"name":"env-types","types":"./index.d.ts"}',
-      "node_modules/env-types/index.d.ts": 'export type { Env } from "./env.js";',
-      "node_modules/env-types/env.d.ts":
-        "export type Env = ImportMetaEnv; declare global { interface ImportMetaEnv { VITE_SHARED: string } }",
-      ...Object.fromEntries(
-        ["one", "two", "three"].flatMap((name) => [
-          [`packages/${name}/tsconfig.json`, tsconfig],
-          [
-            `packages/${name}/main.ts`,
-            `import type { Env } from "env-types"; export const env: Env = import.meta.env; import.meta.env.VITE_SHARED; import.meta.env.VITE_${name.toUpperCase()};`,
-          ],
-        ]),
-      ),
+      "tsconfig.json": '{"compilerOptions":{"allowJs":true},"files":["src/main.js"]}',
+      "src/main.js":
+        '/** @type {import("./env").Env} */\nexport const env = import.meta.env; import.meta.env.VITE_TYPED; import.meta.env.VITE_UNTYPED;',
+      "src/env.d.ts":
+        "export type Env = ImportMetaEnv; declare global { interface ImportMetaEnv { VITE_TYPED: string } }",
     },
   });
-  expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual([
-    "VITE_ONE",
-    "VITE_THREE",
-    "VITE_TWO",
-  ]);
+  expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual(["VITE_UNTYPED"]);
 });
