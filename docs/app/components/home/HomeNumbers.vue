@@ -13,7 +13,7 @@ function points(totals: number[]) {
 <template>
   <section id="numbers" class="section">
     <div class="frame">
-      <div class="section-head"><h2>Measured on npm and 38 real Nuxt projects</h2></div>
+      <div class="section-head"><h2>Live from npm and the rule catalog</h2></div>
       <div class="numbers-row">
         <div v-for="(days, period) in periods" :key="period" class="numbers-cell">
           <svg
@@ -54,10 +54,6 @@ function points(totals: number[]) {
         <div class="numbers-cell">
           <div class="numbers-n"><span data-live="rules.nuxt">{{ nuxtRuleCount }}</span></div>
           <p>rules available for Nuxt projects</p>
-        </div>
-        <div class="numbers-cell">
-          <div class="numbers-n">13<span class="numbers-unit"> s</span></div>
-          <p>median scan across 38 real Nuxt projects</p>
         </div>
       </div>
     </div>
