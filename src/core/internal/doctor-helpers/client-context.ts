@@ -266,6 +266,9 @@ export function propertyKeyName(property: MaybeNode): string | null {
 /** `this.load` handed on as a value, such as `addEventListener('scroll', this.load)`. */
 function isThisMemberReference(node: Node, name: string): boolean {
   if (node.type !== "MemberExpression" || node.object.type !== "ThisExpression") return false;
+  const parent = parentOf(node);
+  if (parent?.type === "CallExpression" && parent.callee === node && getCalleeName(parent) === name)
+    return false;
   const key = unwrapExpression(node.property, TYPE_AND_PARENS);
   if (node.computed && key.type !== "Literal") return true;
   return getNodeName(key) === name;

@@ -164,12 +164,13 @@ test("client-only callers are found through calls, values and shorthand properti
 });
 
 test("a chain of callers is followed once per function", async () => {
-  const visits = async (depth: number, call: (name: string) => string) => {
-    const source = [
+  const chain = (depth: number, call: (name: string) => string) =>
+    [
       "function f0() { window.a; }",
       ...Array.from({ length: depth }, (_, i) => `function f${i + 1}() { ${call(`f${i}`)}; }`),
       `f${depth}();`,
     ].join("\n");
+  const visits = async (source: string, clientOnly: boolean) => {
     const [id] = await identifiersNamed(source, ["window"]);
     let program = id as object;
     for (let parent = parentOf(id); parent; parent = parentOf(parent)) program = parent;
@@ -180,7 +181,7 @@ test("a chain of callers is followed once per function", async () => {
       enumerable: true,
       get: () => (reads++, body),
     });
-    expect(createHelpers().isClientOnlyExecutionContext(id, source)).toBe(false);
+    expect(createHelpers().isClientOnlyExecutionContext(id, source)).toBe(clientOnly);
     return reads;
   };
   for (const call of [
@@ -188,10 +189,20 @@ test("a chain of callers is followed once per function", async () => {
     (name: string) => `setTimeout(${name})`,
     (name: string) => `setTimeout(() => ${name}())`,
   ]) {
-    const short = await visits(5, call);
+    const short = await visits(chain(5, call), false);
     expect(short).toBeGreaterThan(0);
-    expect(await visits(10, call)).toBeLessThanOrEqual(short * 2);
+    expect(await visits(chain(10, call), false)).toBeLessThanOrEqual(short * 2);
   }
+  const methods = (depth: number) =>
+    [
+      'import { defineComponent } from "vue";',
+      "export default defineComponent({ methods: { f0() { window.a; },",
+      ...Array.from({ length: depth }, (_, i) => `f${i + 1}() { this.f${i}(); },`),
+      `}, mounted() { this.f${depth}(); } });`,
+    ].join("\n");
+  const short = await visits(methods(5), true);
+  expect(short).toBeGreaterThan(0);
+  expect(await visits(methods(10), true)).toBeLessThanOrEqual(short * 2);
 });
 
 test("caller chains keep setters, cycles, nested functions and mixed callers apart", async () => {
