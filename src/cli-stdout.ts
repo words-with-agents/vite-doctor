@@ -22,9 +22,9 @@ export function holdStdout(): () => void {
   };
 }
 
-export function writeStdout(chunk: string | Uint8Array, done?: () => void): void {
-  if (reportWrite) reportWrite(chunk, done);
-  else process.stdout.write(chunk, done);
+export function writeStdout(...args: Parameters<ReportWrite>): void {
+  if (reportWrite) reportWrite(...args);
+  else process.stdout.write(...args);
 }
 
 /** Runs `run` and returns what it wrote through `writeStdout` instead of printing it. */
