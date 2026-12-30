@@ -47,6 +47,8 @@ test.each([
   ],
   ["a call that is not at the top", setup("function f() { defineProps<{ a: 1; b: 2 }>() }"), null],
   ["no macro", setup("const a = 1"), null],
+  ["an escaped macro name", setup(String.raw`define\u0050rops<{ a: 1; b: 2 }>()`), 2],
+  ["a code point escape", setup(String.raw`define\u{4d}odel('a'); define\u{4d}odel('b')`), 2],
   ["a destructure", setup("const { a, b } = defineProps<{ a: 1; b: 2 }>()"), 2],
   ["a kebab-cased key", setup("defineProps<{ 'a-b': 1; aB: 2; c: 3 }>()"), 2],
   [
