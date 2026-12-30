@@ -141,6 +141,25 @@ test("overrides apply in order, so a later matching override wins", async () => 
   });
 });
 
+test("an override applies when any of its globs matches, and overrides keep their order", async () => {
+  await withProject(async (root) => {
+    const result = await run(root, {
+      overrides: [
+        { files: ["docs/**", "{playground,src}/*.ts"], rules: { [everyFile.meta.id]: "error" } },
+        { files: ["docs/**"], rules: { [everyFile.meta.id]: "off" } },
+        { files: ["test/**", "src/**"], rules: { [everyFile.meta.id]: "info" } },
+      ],
+    });
+    const severities = result.diagnostics
+      .filter((diagnostic) => diagnostic.ruleId === everyFile.meta.id)
+      .map((diagnostic) => [relative(root, diagnostic.file!), diagnostic.severity]);
+    expect(Object.fromEntries(severities)).toEqual({
+      "playground/demo.ts": "error",
+      "src/lib.ts": "info",
+    });
+  });
+});
+
 test("an override turns back on a Rule the top-level config turned off", async () => {
   await withProject(async (root) => {
     const result = await run(root, {
