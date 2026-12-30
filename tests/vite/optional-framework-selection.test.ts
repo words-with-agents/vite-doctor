@@ -1,13 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { detectProject } from "../../src/core/index.ts";
 import {
   cleanViteDoctorCache,
   resolveRunBuiltinExtensions,
   runViteDoctor,
   viteDoctorExtensions,
+  viteDoctorRulePacks,
 } from "../../src/doctor.ts";
 
 const roots: string[] = [];
@@ -189,3 +191,37 @@ for (const registration of ["declarative", "setup"]) {
     ).rejects.toMatchObject({ name: "DOC0023" });
   });
 }
+
+test("selecting Rule Packs for a workspace does not read its application sources", async () => {
+  const host = fixture(
+    {},
+    {
+      "host.mjs": `export default { name: "host", rulePacks: [{ name: "host", rules: [], presets: { recommended: [] } }] }`,
+    },
+  );
+  const root = fixture(
+    { workspaces: ["packages/*"] },
+    {
+      "packages/ui/package.json": JSON.stringify({ dependencies: { vue: "*" } }),
+      "packages/ui/main.ts": "createApp({}).mount('#app')",
+      "packages/web/package.json": JSON.stringify({ dependencies: { nuxt: "*" } }),
+      "packages/web/.nuxt/doctor.manifest.json": JSON.stringify({
+        extensions: [join(host, "host.mjs")],
+      }),
+    },
+  );
+  const read = vi.spyOn(fs, "readFileSync");
+  syncBuiltinESMExports();
+  try {
+    const packs = await viteDoctorRulePacks({ root, hostExtensions: true });
+    expect(packs.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["vite-doctor/nuxt", "host"]),
+    );
+    const files = read.mock.calls.map(([file]) => String(file));
+    expect(files).toContain(join(root, "packages/ui/package.json"));
+    expect(files).not.toContain(join(root, "packages/ui/main.ts"));
+  } finally {
+    read.mockRestore();
+    syncBuiltinESMExports();
+  }
+});

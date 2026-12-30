@@ -33,7 +33,7 @@ import {
 import { registerBuiltinFileRules } from "./core/internal/file-rule-shards.js";
 import { isRecord, readJson } from "./core/internal/utils.js";
 import {
-  detectWorkspacePackages,
+  declaredWorkspacePackages,
   nuxtInventoryOwner,
   packageFrameworks,
   workspaceFramework,
@@ -416,7 +416,7 @@ export async function hostDoctorExtensions(
     return [];
   }
   const root = options.root ?? process.cwd();
-  const packages = await detectWorkspacePackages(root);
+  const packages = await declaredWorkspacePackages(root);
   const owner = nuxtInventoryOwner(packages)?.root ?? ".";
   const nuxtRoots = [
     owner,
@@ -503,7 +503,7 @@ async function requestedFrameworks(
   if (options.framework && options.framework !== "auto") {
     return { framework: options.framework, frameworks: new Set([options.framework]) };
   }
-  const packages = await detectWorkspacePackages(options.root ?? process.cwd());
+  const packages = await declaredWorkspacePackages(options.root ?? process.cwd());
   return {
     framework: workspaceFramework(packages),
     frameworks: new Set(packages.flatMap(packageFrameworks)),

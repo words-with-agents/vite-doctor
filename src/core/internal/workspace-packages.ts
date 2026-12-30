@@ -32,10 +32,18 @@ interface PackageManifest {
  * `pnpm-workspace.yaml` or the `workspaces` field. The root is always the first entry.
  */
 export async function detectWorkspacePackages(root: string): Promise<WorkspacePackage[]> {
+  return withoutClientApps(root, await declaredWorkspacePackages(root));
+}
+
+/**
+ * The same packages without reading every source file. Their framework and Nuxt integration are
+ * final; `ssr` is what the manifest claims and `serverRender` is missing.
+ */
+export async function declaredWorkspacePackages(root: string): Promise<WorkspacePackage[]> {
   const manifest = readManifest(join(root, "package.json"));
   const rootPackage = describePackage(root, ".", manifest);
   const patterns = await workspacePatterns(root, manifest);
-  if (!patterns.length) return withoutClientApps(root, [rootPackage]);
+  if (!patterns.length) return [rootPackage];
   const include = patterns.filter((pattern) => !pattern.startsWith("!"));
   const exclude = patterns
     .filter((pattern) => pattern.startsWith("!"))
@@ -50,7 +58,7 @@ export async function detectWorkspacePackages(root: string): Promise<WorkspacePa
     if (exclude.some((pattern) => matchesGlob(packageRoot, pattern))) continue;
     roots.add(packageRoot);
   }
-  return withoutClientApps(root, [
+  return [
     rootPackage,
     ...[...roots]
       .sort()
@@ -61,7 +69,7 @@ export async function detectWorkspacePackages(root: string): Promise<WorkspacePa
           readManifest(join(root, packageRoot, "package.json")),
         ),
       ),
-  ]);
+  ];
 }
 
 /**
