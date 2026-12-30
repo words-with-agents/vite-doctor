@@ -1,6 +1,7 @@
 type Write = typeof process.stdout.write;
 
-let reportWrite: Write | undefined;
+type ReportWrite = (chunk: string | Uint8Array, done?: () => void) => boolean;
+let reportWrite: ReportWrite | undefined;
 
 /**
  * Keeps stdout for Doctor's own output. While Doctor holds it, anything else written to stdout,
@@ -21,9 +22,9 @@ export function holdStdout(): () => void {
   };
 }
 
-export function writeStdout(chunk: string | Uint8Array): void {
-  if (reportWrite) reportWrite(chunk);
-  else process.stdout.write(chunk);
+export function writeStdout(...args: Parameters<ReportWrite>): void {
+  if (reportWrite) reportWrite(...args);
+  else process.stdout.write(...args);
 }
 
 /** Runs `run` and returns what it wrote through `writeStdout` instead of printing it. */
@@ -32,8 +33,9 @@ export async function captureStdout(
 ): Promise<{ exitCode: number; stdout: string }> {
   const previous = reportWrite;
   const chunks: Buffer[] = [];
-  reportWrite = (chunk: string | Uint8Array) => {
+  reportWrite = (chunk, done) => {
     chunks.push(Buffer.from(chunk));
+    done?.();
     return true;
   };
   try {

@@ -42,6 +42,7 @@ export function addMetadataCommands(
     .option("--host-extensions", hostExtensionsHelp)
     .option("--framework <framework>", "Framework override: vite, vue, nitro, or nuxt.")
     .option("--format <format>", "Output: text, json, or agent.")
+    .option("--no-cache", "Neither read nor write the persistent analysis cache.")
     .option(
       "--server",
       `Run through the long-lived Doctor process (or set ${DOCTOR_PROCESS_ENV}=1).`,
@@ -73,7 +74,7 @@ export function addMetadataCommands(
       const explicitConfig = stringOrUndefined(options.config);
       runOptions.config = await loadCliConfig(root, explicitConfig);
       const { createInventoryReport, formatInventoryReport } = await import("./inventory.js");
-      const report = await createInventoryReport(
+      const { report, save } = await createInventoryReport(
         runOptions,
         stats.isFile() ? target : undefined,
       ).catch(async (error: unknown) => {
@@ -83,7 +84,9 @@ export function addMetadataCommands(
           explicitConfig ? resolve(root, explicitConfig) : (await declarativeConfig(root))?.file,
         );
       });
-      writeStdout(formatInventoryReport(report, format));
+      // A pipe can still have buffered output when the synchronous cache write starts.
+      await new Promise<void>((done) => writeStdout(formatInventoryReport(report, format), done));
+      save();
     });
   for (const option of inventory.options) if (option.negated) option.config.default = undefined;
   cli

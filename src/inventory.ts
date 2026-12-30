@@ -9,7 +9,11 @@ import type {
 import { sessionAutoImportBundles } from "./core/internal/auto-import-edges.js";
 import { componentUsageGraph } from "./core/internal/component-inventory.js";
 import { parseSourceFiles } from "./core/internal/facts.js";
-import { createScanSession, type ScanSession } from "./core/internal/scan-session.js";
+import {
+  createScanSession,
+  persistScanCache,
+  type ScanSession,
+} from "./core/internal/scan-session.js";
 import { importGraphInventory } from "./core/internal/workspace-graph.js";
 import type { MetadataReportFormat } from "./cli-options.js";
 import { viteDoctorRunOptions } from "./doctor.js";
@@ -100,13 +104,26 @@ const RUN_CONFIG_KEYS = new Set([
 
 /**
  * Collects Project Inventory through the same session a Doctor Run starts with, without running
- * Rules. `file` is an absolute path inside `options.root`.
+ * Rules. `file` is an absolute path inside `options.root`. Call `save` once the report is printed,
+ * so a slow or failed cache write cannot lose it.
  */
 export async function createInventoryReport(
   options: DoctorRunOptions,
   file?: string,
-): Promise<InventoryReport> {
+): Promise<{ report: InventoryReport; save: () => void }> {
   const session = await createScanSession(await viteDoctorRunOptions(options));
+  const report = await inventoryReport(session, file);
+  return {
+    report,
+    save() {
+      // A store that exists holds Rule results this run did not check, and rewriting it for a few
+      // edited files costs more than parsing them again.
+      if (!session.cache.hasStore()) persistScanCache(session);
+    },
+  };
+}
+
+async function inventoryReport(session: ScanSession, file?: string): Promise<InventoryReport> {
   await parseSourceFiles(session);
   const graph = await importGraphInventory(session);
   const components = await componentUsageGraph(session);
