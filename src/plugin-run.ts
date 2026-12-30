@@ -124,6 +124,22 @@ function surfaceDoctorOptions(input: SurfaceRunInput, extensions: DoctorExtensio
   return { ...input.options, extensions: [viteSurfaceExtension(input), ...extensions] };
 }
 
+async function buildEvidenceSession(input: SurfaceRunInput, extensions: DoctorExtensionInput[]) {
+  const options = surfaceDoctorOptions(input, extensions);
+  return createScanSession(
+    await viteDoctorRunOptions({ ...options, rules: BUILD_EVIDENCE_RULE, sources: undefined }),
+  );
+}
+
+/** The files the Build Evidence run scans, which are the only ones it can report. */
+export async function buildEvidenceFiles(
+  input: SurfaceRunInput,
+  extensions: DoctorExtensionInput[],
+): Promise<ReadonlySet<string>> {
+  const session = await buildEvidenceSession(input, extensions);
+  return new Set(session.files.map((file) => file.path));
+}
+
 /** Without maps, consider files on the import chain, not exact diagnostic ranges. */
 export async function hasEnabledBuildEvidenceCandidate(
   input: SurfaceRunInput,
@@ -132,10 +148,7 @@ export async function hasEnabledBuildEvidenceCandidate(
 ): Promise<boolean> {
   const evidence = readBuildEvidence(input.vite.evidence);
   if (!evidence) return false;
-  const options = surfaceDoctorOptions(input, extensions);
-  const session = await createScanSession(
-    await viteDoctorRunOptions({ ...options, rules: BUILD_EVIDENCE_RULE, sources: undefined }),
-  );
+  const session = await buildEvidenceSession(input, extensions);
   if (!session.enabledRules.some((rule) => rule.meta.id === BUILD_EVIDENCE_RULE)) return false;
   const files = new Map(session.files.map((file) => [file.path, file]));
   return evidence.environments.some(
