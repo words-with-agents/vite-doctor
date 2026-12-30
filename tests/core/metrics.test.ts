@@ -2,8 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
-import { createJsonReport } from "../../src/core/index.ts";
-import { runViteDoctor } from "../../src/doctor.ts";
+import { createJsonReport, runDoctor } from "../../src/core/index.ts";
+import { diagnosticsOnly } from "../../src/core/internal/scan-rule-config.ts";
+import {
+  collectViteDoctorDiagnostics,
+  runViteDoctor,
+  viteDoctorRunOptions,
+} from "../../src/doctor.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -229,4 +234,29 @@ test("a warm cache reports the same counts as a cold run", async () => {
   const warm = await runViteDoctor({ root, cache: true });
 
   expect(warm.metrics).toEqual(cold.metrics);
+});
+
+test("a diagnostics-only run reports the same Diagnostics without metrics or a graph summary", async () => {
+  const root = workspace({
+    "packages/app/package.json": JSON.stringify({ name: "app", dependencies: { vue: "^3.5.0" } }),
+    "packages/app/src/App.vue": `<script setup lang="ts">
+const rows = [{ id: 1 }];
+</script>
+<template><p v-for="row in rows">{{ row.id }}</p></template>
+`,
+    "packages/app/src/types.ts": typed,
+  });
+  const options = { root, cache: false };
+  const full = await runViteDoctor(options);
+  const trimmed = await runDoctor(
+    Object.assign(await viteDoctorRunOptions(options), { [diagnosticsOnly]: true }),
+  );
+
+  expect(full.diagnostics.length).toBeGreaterThan(0);
+  expect(trimmed.diagnostics).toEqual(full.diagnostics);
+  expect(await collectViteDoctorDiagnostics({ root })).toEqual(full.diagnostics);
+  expect(full.metrics).toBeDefined();
+  expect(full.graph).toBeDefined();
+  expect(trimmed.metrics).toBeUndefined();
+  expect(trimmed.graph).toBeUndefined();
 });

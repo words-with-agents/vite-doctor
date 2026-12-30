@@ -1,9 +1,8 @@
 import { visitorKeys } from "oxc-parser";
 
-// Partial: a node type oxc does not list reads as `undefined`, which the fallback below handles.
-const parserVisitorKeys: Partial<Record<string, readonly string[]>> = visitorKeys;
+const parserVisitorKeys = new Map<string, readonly string[]>(Object.entries(visitorKeys));
 /** Every script node type the walker dispatches to Rule visitors. */
-export const scriptNodeTypes: ReadonlySet<string> = new Set(Object.keys(parserVisitorKeys));
+export const scriptNodeTypes: ReadonlySet<string> = new Set(parserVisitorKeys.keys());
 const ignoredFallbackKeys = new Set([
   "__doctorParent",
   "comments",
@@ -17,7 +16,7 @@ const ignoredFallbackKeys = new Set([
 
 export function getNodeVisitorKeys(node: object): readonly string[] {
   const type = (node as { type?: unknown }).type;
-  const keys = typeof type === "string" ? parserVisitorKeys[type] : undefined;
+  const keys = typeof type === "string" ? parserVisitorKeys.get(type) : undefined;
   if (keys) return keys;
   return Object.entries(node)
     .filter(([key, value]) => !ignoredFallbackKeys.has(key) && isTraversableChild(value))

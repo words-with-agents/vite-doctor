@@ -56,6 +56,7 @@ import { projectWorkspacePackages } from "./applicability.js";
 import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
+  diagnosticsOnly,
   loadInactiveRuleIds,
   resolveBuiltinExtensions,
   resolvedConfig,
@@ -104,6 +105,8 @@ export interface ScanSession {
    * skip work whose Diagnostics could only land in the files it does not report.
    */
   scopedReport: boolean;
+  /** The caller reads no metrics or graph summary, so the run skips them. */
+  diagnosticsOnly: boolean;
   handles: SourceFileHandle[];
   testHandles: SourceFileHandle[];
   /** Source and test file handles. */
@@ -166,6 +169,7 @@ export interface ResolvedRuleOverride {
 
 export async function createScanSession(
   input: DoctorRunOptions & {
+    [diagnosticsOnly]?: true;
     [loadInactiveRuleIds]?: () => Promise<ReadonlySet<string>>;
     [resolveBuiltinExtensions]?: (
       project: ProjectInfo,
@@ -305,6 +309,7 @@ export async function createScanSession(
     hasGitIgnoredSources: sourceInventory.hasGitIgnoredSources,
     gitChanges: sourceInventory.git,
     scopedReport: Boolean(sourceInventory.git || options.affectedFiles),
+    diagnosticsOnly: options[diagnosticsOnly] === true,
     handles: [],
     testHandles: [],
     handlesByPath,

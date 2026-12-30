@@ -221,6 +221,27 @@ test("cache status treats an unrepresentable timestamp as unreadable", async () 
   });
 });
 
+test("cache status reads an index of several chunks without its File Facts", async () => {
+  await withProject(async (root) => {
+    await runDoctor(options(root));
+    const cache = join(root, ".vite-doctor/cache");
+    const { index } = readStoreFile(storePath(root));
+    index.ruleKeys.push(`x${"€".repeat(1024 * 1024)}`);
+    const line = JSON.stringify(index);
+    const expected = { compatible: true, files: 3, graph: true };
+
+    for (const store of [`${line}\n{"unfinished`, line]) {
+      writeFileSync(storePath(root), store);
+      expect(readCacheStatus(root, cache)).toMatchObject(expected);
+    }
+
+    writeFileSync(storePath(root), `${line.slice(0, -1)}\n{}`);
+    const unreadable = readCacheStatus(root, cache);
+    expect(unreadable).toMatchObject({ exists: true, compatible: false, files: 0 });
+    expect(unreadable.version).toBeUndefined();
+  });
+});
+
 test("Doctor prunes deleted files and rehashes edited ones", async () => {
   await withProject(async (root) => {
     await runDoctor(options(root));

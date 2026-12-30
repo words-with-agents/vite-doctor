@@ -5,6 +5,7 @@ import {
   type CacheStatus,
   detectProject,
   runDoctor,
+  type Diagnostic,
   type DoctorConfig,
   type DoctorExtension,
   type DoctorFramework,
@@ -20,6 +21,7 @@ import {
   resolveProjectDoctorConfig,
 } from "./core/internal/scan-session.js";
 import {
+  diagnosticsOnly,
   loadInactiveRuleIds,
   resolveBuiltinExtensions,
   ruleSelectors,
@@ -370,6 +372,17 @@ export async function viteDoctorExtensions(
 
 export async function runViteDoctor(options: DoctorRunOptions) {
   return runPreparedViteDoctor(await viteDoctorRunOptions(options));
+}
+
+/** Runs Rules uncached for callers that read only the Diagnostics. */
+export async function collectViteDoctorDiagnostics(
+  options: Omit<DoctorRunOptions, "cache">,
+): Promise<Diagnostic[]> {
+  const prepared = {
+    ...(await viteDoctorRunOptions({ ...options, cache: false })),
+    [diagnosticsOnly]: true,
+  };
+  return (await runDoctor(prepared)).diagnostics;
 }
 
 export async function runPreparedViteDoctor(options: DoctorRunOptions) {

@@ -29,8 +29,11 @@ export type ObjectMember = Extract<
 >;
 
 export function isNode(value: unknown): value is Node {
+  // SAFETY: After the non-null object check, an absent type reads as undefined and fails typeof.
   return (
-    typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { type?: unknown }).type === "string"
   );
 }
 
@@ -68,8 +71,6 @@ export function setParent(node: object, parent: object) {
   }
 }
 
-const walkChildrenScratch: Node[] = [];
-
 /**
  * Visits `root` and every node below it in source order. Returning `false` skips the children of
  * that node. Uses an explicit stack, so long binary chains cannot overflow the call stack.
@@ -86,33 +87,33 @@ export function walk(
     if (visit(node, parent) === false) continue;
     const keys = getNodeVisitorKeys(node);
     const record = node as unknown as Record<string, unknown>;
-    let prevStart = -1;
+    // Children go straight onto the stack in reverse, so the first one is on top.
+    const base = nodes.length;
+    let nextStart = Infinity;
     let sorted = true;
-    for (let i = 0; i < keys.length; i++) {
+    for (let i = keys.length - 1; i >= 0; i--) {
       const value = record[keys[i]];
       if (Array.isArray(value)) {
-        for (let j = 0; j < value.length; j++) {
+        for (let j = value.length - 1; j >= 0; j--) {
           const child: unknown = value[j];
           if (isNode(child)) {
-            if (child.start < prevStart) sorted = false;
-            prevStart = child.start;
-            walkChildrenScratch.push(child);
+            if (child.start > nextStart) sorted = false;
+            nextStart = child.start;
+            nodes.push(child);
+            parents.push(node);
           }
         }
       } else if (isNode(value)) {
-        if (value.start < prevStart) sorted = false;
-        prevStart = value.start;
-        walkChildrenScratch.push(value);
-      }
-    }
-    const count = walkChildrenScratch.length;
-    if (count > 0) {
-      if (!sorted) walkChildrenScratch.sort((left, right) => left.start - right.start);
-      for (let i = count - 1; i >= 0; i--) {
-        nodes.push(walkChildrenScratch[i]);
+        if (value.start > nextStart) sorted = false;
+        nextStart = value.start;
+        nodes.push(value);
         parents.push(node);
       }
-      walkChildrenScratch.length = 0;
+    }
+    if (!sorted) {
+      const children = nodes.splice(base).reverse();
+      children.sort((left, right) => left.start - right.start);
+      for (let i = children.length - 1; i >= 0; i--) nodes.push(children[i]);
     }
   }
 }
