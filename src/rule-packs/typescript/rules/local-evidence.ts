@@ -37,8 +37,8 @@ type Scope = {
 /** What createLocalEvidence learns about one program: its scopes, parents and writes. */
 type EvidenceState = {
   /** The scope each node is in. */
-  scopes: WeakMap<object, Scope>;
-  parents: WeakMap<object, Node>;
+  scopes: Map<object, Scope>;
+  parents: Map<object, Node>;
   /** Every assignment, update and delete target, in source order. */
   writes: Node[];
   identifiers: NodeOf<"Identifier">[];
@@ -99,8 +99,8 @@ export function createLocalEvidence(
   );
   if (!state) {
     state = {
-      scopes: new WeakMap(),
-      parents: new WeakMap(),
+      scopes: new Map(),
+      parents: new Map(),
       writes: [],
       identifiers: [],
       namespaces: new WeakMap(),

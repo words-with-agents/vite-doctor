@@ -171,6 +171,41 @@ test("createLocalEvidence keeps the option variants apart when the program tells
   for (const binding of rest) expect(binding).toBe(first);
 });
 
+test("createTypeAliasResolver resolves each reference in its own nested or merged namespace", () => {
+  const source = `type Value = string;
+namespace Outer { export type Value = any; export type Shared = any; type Local = any; }
+namespace Outer {
+  type A = Value;
+  type B = Shared;
+  type C = Local;
+  export namespace Inner { type Value = number; type D = Value; type E = Shared; }
+}
+namespace Dotted.Path { export type Value = any; type F = Value; }
+type G = Value;
+type H<Value> = Value;
+function read() { type Value = any; type I = Value; }
+type J = ${"Array<".repeat(200)}Value${">".repeat(200)};
+`;
+  const program = parseScriptResult("sample.ts", source, "ts", { astType: "ts" }).ast!;
+  const resolver = createTypeAliasResolver(program);
+  const isAny: Record<string, boolean> = {};
+  for (const alias of resolver.aliases)
+    if (alias.id.name.length === 1)
+      isAny[alias.id.name] = resolver.resolvesToKeyword(alias.typeAnnotation, "TSAnyKeyword");
+  expect(isAny).toEqual({
+    A: true,
+    B: true,
+    C: false,
+    D: false,
+    E: true,
+    F: true,
+    G: false,
+    H: false,
+    I: true,
+    J: false,
+  });
+});
+
 test("createTypeAliasResolver shares one resolver per program and setup boundary", () => {
   const parse = () =>
     parseScriptResult("sample.ts", "type Payload = any;\n", "ts", { astType: "ts" }).ast!;
