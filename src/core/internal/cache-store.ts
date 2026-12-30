@@ -27,6 +27,7 @@ import {
   isStoreIndex,
   matches,
   readStore,
+  readStoreIndex,
   ruleInputValue,
   textDigest,
   type ReasonlessDirective,
@@ -778,9 +779,8 @@ export function readCacheStatus(root: string, dir: string): CacheStatus {
   } catch {
     return status;
   }
-  const store = readStore(path);
-  if (!store) return status;
-  const { index } = store;
+  const index = readStoreIndex(path);
+  if (!index) return status;
   let fileResults = 0;
   for (const file of Object.values(index.files)) {
     fileResults += Object.keys(file.r ?? {}).length;

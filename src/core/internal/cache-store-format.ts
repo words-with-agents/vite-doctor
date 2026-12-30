@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, statSync, type Stats } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync, type Stats } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ export const CACHE_STORE_VERSION = 13;
 // whole-second times can tick every 2 s; others take times from a coarse clock that ticks in ms.
 const COARSE_RACY_SIGNATURE_MS = 2000;
 const RACY_SIGNATURE_MS = 100;
+const INDEX_CHUNK_BYTES = 1024 * 1024;
 // Doctor bundles its other parsers, so its own version keys them.
 const ANALYSIS_PACKAGES = ["vite-doctor", "typescript"];
 
@@ -334,10 +335,36 @@ export function readStore(path: string): { index: StoreIndex; factsText: string 
     return undefined;
   }
   const newline = text.indexOf("\n");
+  const index = parseStoreIndex(newline === -1 ? text : text.slice(0, newline));
+  return index && { index, factsText: newline === -1 ? "{}" : text.slice(newline + 1) };
+}
+
+/** The index line of a store file, without reading the File Facts line, which is often larger. */
+export function readStoreIndex(path: string): StoreIndex | undefined {
+  const chunks: Buffer[] = [];
   try {
-    const index: unknown = JSON.parse(newline === -1 ? text : text.slice(0, newline));
-    if (!isStoreIndex(index)) return undefined;
-    return { index, factsText: newline === -1 ? "{}" : text.slice(newline + 1) };
+    const fd = openSync(path, "r");
+    try {
+      for (;;) {
+        const chunk = Buffer.allocUnsafe(INDEX_CHUNK_BYTES);
+        const bytes = chunk.subarray(0, readSync(fd, chunk));
+        const newline = bytes.indexOf("\n");
+        chunks.push(newline === -1 ? bytes : bytes.subarray(0, newline));
+        if (newline !== -1 || bytes.length === 0) break;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    return parseStoreIndex(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseStoreIndex(text: string): StoreIndex | undefined {
+  try {
+    const index: unknown = JSON.parse(text);
+    return isStoreIndex(index) ? index : undefined;
   } catch {
     return undefined;
   }
