@@ -62,21 +62,28 @@ export function indexedScript(ctx: RuleContext): IndexedScript | null {
 
 export function indexScriptScope(scope: ScriptScope): IndexedScript {
   const parents = new Map<object, ScopeAstNode | undefined>();
+  const owners = new Map<object, ScopeAstNode<FunctionNode> | undefined>();
   const byType = new Map<NodeType, ScopeAstNode[]>();
-  const visit = (node: ScopeAstNode, parent: ScopeAstNode | undefined) => {
+  const visit = (
+    node: ScopeAstNode,
+    parent: ScopeAstNode | undefined,
+    owner: ScopeAstNode<FunctionNode> | undefined,
+  ) => {
     parents.set(node, parent);
+    owners.set(node, owner);
     let list = byType.get(node.type);
     if (!list) byType.set(node.type, (list = []));
     list.push(node);
+    const childOwner = isFunctionNode(node) ? node : owner;
     for (const key of scope.visitorKeys[node.type] ?? []) {
       const value: unknown = Reflect.get(node, key);
       if (Array.isArray(value)) {
-        for (const child of value) if (isNode(child)) visit(scopeAstNode(child), node);
-      } else if (isNode(value)) visit(scopeAstNode(value), node);
+        for (const child of value) if (isNode(child)) visit(scopeAstNode(child), node, childOwner);
+      } else if (isNode(value)) visit(scopeAstNode(value), node, childOwner);
     }
   };
   const ast = scopeProgram(scope);
-  visit(scopeAstNode(ast), undefined);
+  visit(scopeAstNode(ast), undefined, undefined);
   const byStart = new Map<NodeType, Map<number, ScopeAstNode>>();
   const nodesOf = <T extends NodeType>(type: T) =>
     // Boundary: `byType` files each node under its own `type`, so a list holds only `NodeOf<T>`.
@@ -89,11 +96,7 @@ export function indexScriptScope(scope: ScriptScope): IndexedScript {
       return scope.references;
     },
     parent: (node) => (node ? parents.get(node) : undefined),
-    owner(node) {
-      let parent = node && parents.get(node);
-      while (parent && !isFunctionNode(parent)) parent = parents.get(parent);
-      return parent;
-    },
+    owner: (node) => (node ? owners.get(node) : undefined),
     nodes: nodesOf,
     nodeAt<T extends NodeType>(type: T, offset: number) {
       let starts = byStart.get(type);

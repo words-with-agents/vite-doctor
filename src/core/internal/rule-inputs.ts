@@ -222,59 +222,44 @@ export class RuleInputs {
 export class RuleInputFrame {
   /** Input ids in read order; memory hits append the inputs of the remembered value. */
   readonly log: string[] = [];
-  private builtFs?: RuleFileSystem;
-  private builtCache?: RuleCache;
+  readonly fs: RuleFileSystem;
+  readonly cache: RuleCache;
+  private readonly misses = new Map<string, number>();
 
   constructor(
     private readonly inputs: RuleInputs,
-    private readonly scope?: string,
-  ) {}
-
-  // Every Rule gets a frame for every file, and few of them read an input, so both are built on
-  // first use.
-  get fs(): RuleFileSystem {
-    if (!this.builtFs) {
-      this.builtFs = createRuleFileSystem(this.inputs, this.log);
-      bindProjectCompilers(this.builtFs, this.inputs.compilers, this.log);
-    }
-    return this.builtFs;
-  }
-
-  get cache(): RuleCache {
-    return (this.builtCache ??= createRuleCache(this.inputs, this.log, this.scope));
+    scope?: string,
+  ) {
+    this.fs = createRuleFileSystem(inputs, this.log);
+    bindProjectCompilers(this.fs, inputs.compilers, this.log);
+    const scoped = (key: string) => (scope === undefined ? key : `${scope}\0${key}`);
+    this.cache = {
+      get: <T>(rawKey: string): T | undefined => {
+        const key = scoped(rawKey);
+        const remembered = inputs.remembered(key);
+        if (!remembered) {
+          if (!this.misses.has(key)) this.misses.set(key, this.log.length);
+          return undefined;
+        }
+        for (const input of remembered.inputs) this.log.push(input);
+        return remembered.value as T; // the caller names the type it stored under this key
+      },
+      // A value is attributed the inputs read since this frame missed its key, which is where a
+      // Rule computes what it is about to remember.
+      set: <T>(rawKey: string, value: T): void => {
+        const key = scoped(rawKey);
+        const from = this.misses.get(key);
+        if (from === undefined) return;
+        this.misses.delete(key);
+        inputs.remember(key, value, [...new Set(this.log.slice(from))]);
+      },
+    };
   }
 
   /** Unique input ids this frame depended on, in first-read order. */
   readInputs(): string[] {
     return [...new Set(this.log)];
   }
-}
-
-function createRuleCache(inputs: RuleInputs, log: string[], scope?: string): RuleCache {
-  const misses = new Map<string, number>();
-  const scoped = (key: string) => (scope === undefined ? key : `${scope}\0${key}`);
-  return {
-    get: <T>(rawKey: string) => {
-      const key = scoped(rawKey);
-      const remembered = inputs.remembered(key);
-      if (!remembered) {
-        if (!misses.has(key)) misses.set(key, log.length);
-        return undefined;
-      }
-      for (const input of remembered.inputs) log.push(input);
-      // SAFETY: The Rule must read each scoped key with the same type it used to store the value.
-      return remembered.value as T;
-    },
-    // A value is attributed the inputs read since this frame missed its key, which is where a
-    // Rule computes what it is about to remember.
-    set: <T>(rawKey: string, value: T): void => {
-      const key = scoped(rawKey);
-      const from = misses.get(key);
-      if (from === undefined) return;
-      misses.delete(key);
-      inputs.remember(key, value, [...new Set(log.slice(from))]);
-    },
-  };
 }
 
 function createRuleFileSystem(inputs: RuleInputs, log: string[]): RuleFileSystem {

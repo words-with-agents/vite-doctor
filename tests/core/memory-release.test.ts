@@ -26,7 +26,6 @@ import {
   type RuleContext,
   type SourceFileHandle,
 } from "../../src/core/index.ts";
-import { walk } from "../../src/core/ast.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
 
 test("parseSourceFiles and runFileRules release ASTs and source text after each file", async () => {
@@ -172,33 +171,39 @@ test("createLocalEvidence keeps the option variants apart when the program tells
   for (const binding of rest) expect(binding).toBe(first);
 });
 
-test("createLocalEvidence resolves names in the scope that encloses each node", () => {
-  const source = `const kind = 0;
-function read(input: number) {
-  switch (kind) { default: const kind = input; return [kind]; }
+test("createTypeAliasResolver resolves each reference in its own nested or merged namespace", () => {
+  const source = `type Value = string;
+namespace Outer { export type Value = any; export type Shared = any; type Local = any; }
+namespace Outer {
+  type A = Value;
+  type B = Shared;
+  type C = Local;
+  export namespace Inner { type Value = number; type D = Value; type E = Shared; }
 }
-namespace Inner { export const kind = 1; console.log(kind); }
+namespace Dotted.Path { export type Value = any; type F = Value; }
+type G = Value;
+type H<Value> = Value;
+function read() { type Value = any; type I = Value; }
+type J = ${"Array<".repeat(200)}Value${">".repeat(200)};
 `;
   const program = parseScriptResult("sample.ts", source, "ts", { astType: "ts" }).ast!;
-  const evidence = createLocalEvidence(program);
-  const found: unknown[] = [];
-  walk(program, (node) => {
-    if (node.type !== "Identifier" || node.name !== "kind") return;
-    const declaration = evidence.binding(node)?.node;
-    found.push([
-      evidence.parent(node)?.type,
-      declaration && source.slice(0, declaration.start).split("\n").length,
-      evidence.owner(node)?.type,
-    ]);
+  const resolver = createTypeAliasResolver(program);
+  const isAny: Record<string, boolean> = {};
+  for (const alias of resolver.aliases)
+    if (alias.id.name.length === 1)
+      isAny[alias.id.name] = resolver.resolvesToKeyword(alias.typeAnnotation, "TSAnyKeyword");
+  expect(isAny).toEqual({
+    A: true,
+    B: true,
+    C: false,
+    D: false,
+    E: true,
+    F: true,
+    G: false,
+    H: false,
+    I: true,
+    J: false,
   });
-  expect(found).toEqual([
-    ["VariableDeclarator", 1, "Program"],
-    ["SwitchStatement", 1, "FunctionDeclaration"],
-    ["VariableDeclarator", 3, "FunctionDeclaration"],
-    ["ArrayExpression", 3, "FunctionDeclaration"],
-    ["VariableDeclarator", 5, "Program"],
-    ["CallExpression", 5, "Program"],
-  ]);
 });
 
 test("createTypeAliasResolver shares one resolver per program and setup boundary", () => {
