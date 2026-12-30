@@ -307,3 +307,54 @@ test("follows JSDoc imports in JavaScript files to env declarations", async () =
   });
   expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual(["VITE_UNTYPED"]);
 });
+
+// Each entry file reaches the declaration through a different piece of syntax TypeScript follows.
+test.each([
+  ["a type import inside a function", "export function load() { let env: import('./env').Env; }"],
+  ["a dynamic import", "async function load() { await import('./env'); }"],
+  ["a re-export", "const local = 1;\nexport * from './env'"],
+  ["an import assignment", "const local = 1;\nimport env = require('./env')"],
+  ["a reference after a comment", "// Entry\n/// <reference path='./env.d.ts' />\nconst local = 1"],
+  ["JSX that needs the runtime", "const view = <p />"],
+  [
+    "the runtime of a JSX pragma",
+    "/** @jsxImportSource typed-pragma */\nconst local = 1;\nexport const view = <p />",
+  ],
+])("follows %s to an env declaration", async (_, source) => {
+  const declaration =
+    "export type Env = 1; declare global { interface ImportMetaEnv { VITE_TYPED: 1 } }";
+  const { diagnostics } = await runProjectFixture({
+    framework: "vite",
+    rules: [noUntypedEnv],
+    files: {
+      "tsconfig.json":
+        '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"typed-jsx","module":"esnext","moduleResolution":"bundler","types":[]},"files":["src/main.tsx","src/use.ts"]}',
+      "src/main.tsx": source,
+      "src/use.ts": "console.log(import.meta.env.VITE_TYPED, import.meta.env.VITE_UNTYPED)",
+      "src/env.d.ts": declaration,
+      ...(source.includes("<p />") && {
+        [`node_modules/${source.includes("typed-pragma") ? "typed-pragma" : "typed-jsx"}/jsx-runtime.d.ts`]:
+          declaration,
+      }),
+    },
+  });
+  expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual(["VITE_UNTYPED"]);
+});
+
+test("uses the env declaration of a module block only in a file TypeScript treats as a script", async () => {
+  const diagnose = (extra: string) =>
+    runProjectFixture({
+      framework: "vite",
+      rules: [noUntypedEnv],
+      files: {
+        "tsconfig.json": '{"files":["src/main.ts","src/shims.d.ts"]}',
+        "src/main.ts": "console.log(import.meta.env.VITE_TYPED)",
+        "src/shims.d.ts": `declare module "shim" { export * from "typed-env"; }\n${extra}`,
+        "node_modules/typed-env/index.d.ts":
+          "export {}; declare global { interface ImportMetaEnv { VITE_TYPED: 1 } }",
+      },
+    });
+  // In a module the block is an augmentation, whose own imports TypeScript does not follow.
+  expect((await diagnose("interface Local {}")).diagnostics).toEqual([]);
+  expect((await diagnose("export interface Local {}")).diagnostics).toHaveLength(1);
+});

@@ -157,7 +157,7 @@ function loadTypeProject(
     getSourceFile(file, target) {
       const text = readFile(file);
       if (text === undefined) return undefined;
-      if (!file.endsWith(".vue")) return ts.createSourceFile(file, text, target);
+      if (!file.endsWith(".vue")) return importsSourceFile(ts, file, text, target);
       return vueSourceFile(ts, file, text, target, scriptSources);
     },
   };
@@ -178,6 +178,36 @@ function loadTypeProject(
       .filter(({ isDeclarationFile }) => isDeclarationFile)
       .map(({ fileName }) => fileName),
   };
+}
+
+/**
+ * A source with only the syntax that decides which files a program loads. The program keeps every
+ * source until it is complete, and full syntax trees of all dependencies can fill the heap.
+ */
+function importsSourceFile(
+  typescript: typeof ts,
+  file: string,
+  text: string,
+  target: ts.ScriptTarget | ts.CreateSourceFileOptions,
+  scriptKind?: ts.ScriptKind,
+): ts.SourceFile {
+  const source = typescript.createSourceFile(file, text, target, false, scriptKind);
+  // TypeScript also loads `require` calls and JSDoc imports of JavaScript files.
+  const isJavaScript = source.flags & typescript.NodeFlags.JavaScriptFile;
+  if (!source.statements.length || isJavaScript) return source;
+  // Leading comments hold the reference directives and JSX pragmas.
+  const kept = [text.slice(0, source.statements[0].getStart(source))];
+  if (typescript.isExternalModule(source)) kept.push("export {}");
+  for (const statement of source.statements) {
+    const code = text.slice(statement.getStart(source), statement.end);
+    if (
+      typescript.isExportDeclaration(statement) ||
+      typescript.isModuleDeclaration(statement) ||
+      /\bimport\b/.test(code)
+    )
+      kept.push(code);
+  }
+  return typescript.createSourceFile(file, kept.join("\n;"), target, false, scriptKind);
 }
 
 /** The script blocks of a Vue SFC as one TypeScript source, so its imports and types resolve. */
@@ -206,11 +236,11 @@ function vueSourceFile(
   if (typeof generic === "string" && generic)
     script.push(`type __DoctorSfcGeneric<${generic}> = never;`);
   const jsx = blocks.some((block) => block?.lang === "tsx" || block?.lang === "jsx");
-  return typescript.createSourceFile(
+  return importsSourceFile(
+    typescript,
     file,
     script.join("\n"),
     target,
-    false,
     jsx ? typescript.ScriptKind.TSX : typescript.ScriptKind.TS,
   );
 }
