@@ -3,7 +3,7 @@ import { dirname, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "./core/index.js";
 import { findViteConfigFile } from "./core/internal/vite-config-file.js";
 import { findNuxtConfig } from "./core/internal/nuxt-config-file.js";
-import { errorCode } from "./core/internal/utils.js";
+import { errorCode, isRecord } from "./core/internal/utils.js";
 
 export class CliConfigError extends Error {
   constructor(
@@ -69,7 +69,7 @@ export async function declarativeConfig(
   }
   try {
     const value: unknown = JSON.parse(readFileSync(jsonFile, "utf8"));
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (!isRecord(value)) {
       throw new Error("doctor.config.json must contain a JSON object.");
     }
     return { file: jsonFile, config: value };

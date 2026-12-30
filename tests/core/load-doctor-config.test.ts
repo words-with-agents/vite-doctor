@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
+import { loadCliConfig } from "../../src/cli-config.ts";
 import { loadDoctorConfig } from "../../src/core/config.ts";
 
 const roots: string[] = [];
@@ -50,6 +51,34 @@ test.each([
   for (const configFile of [`custom.${ext}`, "custom"]) {
     expect(await loadDoctorConfig({ cwd, configFile })).toEqual({ extends: "auto" });
   }
+});
+
+test.each(["null", "[]", '"x"'])(
+  "rejects %s with or without --config and reloads a corrected file",
+  async (source) => {
+    const name = "doctor.config.json";
+    const root = fixture({
+      [name]: source,
+      "doctor.config.mjs": 'throw new Error("unexpected executable config");',
+    });
+    const file = join(root, name);
+    for (const config of [undefined, name]) {
+      await expect(loadCliConfig(root, config)).rejects.toMatchObject({
+        file,
+        message: expect.stringContaining("must contain a JSON object"),
+      });
+    }
+    writeFileSync(file, "{}");
+    for (const config of [undefined, name]) {
+      expect(await loadCliConfig(root, config)).toEqual({});
+    }
+  },
+);
+
+test.each(["jsonc", "json5", "yaml", "yml"])("rejects a list in a .%s config", async (ext) => {
+  const configFile = `custom.${ext}`;
+  const cwd = fixture({ [configFile]: "[]" });
+  await expect(loadDoctorConfig({ cwd, configFile })).rejects.toThrow("must contain an object");
 });
 
 test("plain Node CLI strips TypeScript types in explicit configs", () => {
