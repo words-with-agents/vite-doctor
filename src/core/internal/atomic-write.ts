@@ -3,6 +3,7 @@ import {
   closeSync,
   fchmodSync,
   fstatSync,
+  fsync,
   fsyncSync,
   openSync,
   readdirSync,
@@ -12,6 +13,7 @@ import {
   type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { promisify } from "node:util";
 
 const TEMPORARY_INFIX = ".vite-doctor-";
 
@@ -35,24 +37,67 @@ export function writeFileAtomic(
   data: string,
   options: AtomicWriteOptions = {},
 ): Stats | undefined {
-  const temporary = `${path}${TEMPORARY_INFIX}${process.pid}-${randomUUID()}.tmp`;
-  const { mode, shouldReplace } = options;
-  const fd = openSync(temporary, "wx", mode);
-  let renamed = false;
+  const sibling = openSibling(path, options);
   try {
-    (options.fs?.writeFileSync ?? writeFileSync)(fd, data);
-    if (mode !== undefined) fchmodSync(fd, mode);
-    fsyncSync(fd);
-    if (shouldReplace && !shouldReplace()) return undefined;
-    (options.fs?.renameSync ?? renameSync)(temporary, path);
-    renamed = true;
-    return fstatSync(fd);
+    writeSibling(sibling, data, options);
+    fsyncSync(sibling.fd);
+    return replaceWithSibling(sibling, path, options);
   } finally {
-    try {
-      closeSync(fd);
-    } finally {
-      if (!renamed) rmSync(temporary, { force: true });
-    }
+    closeSibling(sibling);
+  }
+}
+
+/** `writeFileAtomic` that waits for the disk off the main thread, so several files can flush at once. */
+export async function writeFileAtomicAsync(
+  path: string,
+  data: string,
+  options: AtomicWriteOptions = {},
+): Promise<Stats | undefined> {
+  const sibling = openSibling(path, options);
+  try {
+    writeSibling(sibling, data, options);
+    await flush(sibling.fd);
+    return replaceWithSibling(sibling, path, options);
+  } finally {
+    closeSibling(sibling);
+  }
+}
+
+const flush = promisify(fsync);
+
+interface Sibling {
+  path: string;
+  fd: number;
+  renamed: boolean;
+}
+
+function openSibling(path: string, { mode }: AtomicWriteOptions): Sibling {
+  const temporary = `${path}${TEMPORARY_INFIX}${process.pid}-${randomUUID()}.tmp`;
+  return { path: temporary, fd: openSync(temporary, "wx", mode), renamed: false };
+}
+
+function writeSibling({ fd }: Sibling, data: string, { fs, mode }: AtomicWriteOptions): void {
+  (fs?.writeFileSync ?? writeFileSync)(fd, data);
+  if (mode !== undefined) fchmodSync(fd, mode);
+}
+
+/** Checks and renames without yielding, so no other work in this process runs in between. */
+function replaceWithSibling(
+  sibling: Sibling,
+  path: string,
+  { fs, shouldReplace }: AtomicWriteOptions,
+): Stats | undefined {
+  if (shouldReplace && !shouldReplace()) return undefined;
+  (fs?.renameSync ?? renameSync)(sibling.path, path);
+  sibling.renamed = true;
+  return fstatSync(sibling.fd);
+}
+
+function closeSibling({ path, fd, renamed }: Sibling): void {
+  try {
+    closeSync(fd);
+  } finally {
+    if (!renamed) rmSync(path, { force: true });
   }
 }
 

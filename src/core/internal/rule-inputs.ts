@@ -89,6 +89,13 @@ export class RuleInputs {
     this.knownHash = knownHash;
   }
 
+  analyzedTextHash(path: string): string | undefined {
+    return (
+      this.evictedTextHashes.get(path) ??
+      (this.texts.has(path) ? textDigest(this.texts.get(path)) : undefined)
+    );
+  }
+
   hasText(path: string): boolean {
     return this.texts.has(path);
   }
