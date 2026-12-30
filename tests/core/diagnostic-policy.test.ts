@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "pathe";
+import { join, relative } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import type { Diagnostic } from "../../src/core/primitives.ts";
 import {
@@ -213,6 +213,60 @@ test("unused config suppressions are the entries no diagnostic matches", () => {
   expect(
     unusedConfigSuppressionEntries(root, { suppressions }, diagnostics).map(({ index }) => index),
   ).toEqual([2, 3, 5]);
+});
+
+test("exact, glob and broad config suppressions keep their order and usage", () => {
+  const { root } = fixture();
+  const files = [undefined, "", "a.ts", "./a.ts", "src/a.ts", "src/*", "*", "src/[a].ts"];
+  const suppressions = files
+    .flatMap((file) =>
+      [undefined, "", "test/one", "test/two"].flatMap((ruleId) =>
+        [undefined, "", "1"].map((fingerprint) => ({ file, ruleId, fingerprint })),
+      ),
+    )
+    .map((entry, index) => ({ ...entry, reason: `entry ${index}` }));
+  const diagnostics = ["", "a.ts", "src/a.ts", "src/../a.ts", "src/[a].ts", "../a.ts"].flatMap(
+    (path) =>
+      ["test/one", "test/two", "doctor/inline/stale", "doctor/config/unused-suppression"].flatMap(
+        (ruleId) =>
+          ["1", undefined].map((fingerprint) => ({
+            ...findingIn(root, ruleId, path, fingerprint),
+            file: `${root}/${path}`,
+          })),
+      ),
+  );
+  const matches = (entry: (typeof suppressions)[number], diagnostic: Diagnostic) => {
+    const path = relative(root, diagnostic.file);
+    return (
+      (entry.ruleId
+        ? entry.ruleId === diagnostic.ruleId
+        : !diagnostic.ruleId.startsWith("doctor/")) &&
+      (!entry.fingerprint || entry.fingerprint === diagnostic.fingerprint) &&
+      (!entry.file ||
+        entry.file === path ||
+        entry.file === "*" ||
+        (entry.file === "src/*" && path.startsWith("src/")))
+    );
+  };
+  // Each rotation puts another kind of entry first; the doubled list adds exact duplicates.
+  for (let shift = 0; shift < suppressions.length; shift += 7) {
+    const rotated = [...suppressions.slice(shift), ...suppressions.slice(0, shift)];
+    for (const entries of [rotated, rotated.slice(0, 7), [...rotated, ...rotated]]) {
+      const config = { suppressions: entries };
+      const result = applyDiagnosticPolicy({ root, config, options: {}, diagnostics });
+      expect(result.suppressedDiagnostics.map((item) => item.suppressionReason)).toEqual(
+        diagnostics.flatMap((diagnostic) => {
+          const entry = entries.find((candidate) => matches(candidate, diagnostic));
+          return entry ? [entry.reason] : [];
+        }),
+      );
+      expect(unusedConfigSuppressionEntries(root, config, diagnostics)).toEqual(
+        entries
+          .map((suppression, index) => ({ suppression, index }))
+          .filter(({ suppression }) => !diagnostics.some((item) => matches(suppression, item))),
+      );
+    }
+  }
 });
 
 test("plain inline suppressions still apply to nearby diagnostics", () => {

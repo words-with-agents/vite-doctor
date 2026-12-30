@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import type { DoctorReportFormat, DoctorRunOptions } from "./core/index.js";
 import { selectDoctorPresentation } from "./core/internal/agent-runtime.js";
+import { doctorBugGuide } from "./agent-guide.js";
 import { CliConfigError } from "./cli-config.js";
 import { errorCode, stringOrUndefined } from "./core/internal/utils.js";
 import { writeStdout } from "./cli-stdout.js";
@@ -74,22 +75,40 @@ export function requestedFormat(args: string[]): DoctorReportFormat {
   return selectDoctorPresentation(reportFormats.find((format) => format === explicit)).format;
 }
 
+// Doctor words its own usage failures as plain errors; these three only come from a bug.
+function isInternalError(error: unknown): boolean {
+  return (
+    error instanceof RangeError || error instanceof TypeError || error instanceof ReferenceError
+  );
+}
+
 /** Writes a CLI failure in the report format the invocation asked for and returns exit code 2. */
 export function reportCliError(args: string[], error: unknown): number {
+  const config = error instanceof CliConfigError;
   writeCliError(error instanceof Error ? error.message : String(error), requestedFormat(args), {
-    kind: error instanceof CliConfigError ? "config" : "invocation",
-    file: error instanceof CliConfigError ? error.file : undefined,
+    kind: config ? "config" : isInternalError(error) ? "internal" : "invocation",
+    file: config ? error.file : undefined,
     code: errorCode(error),
   });
   return 2;
 }
 
+type CliFailure = { kind: "invocation" | "config" | "internal"; file?: string; code?: string };
+
+function failedNext(failure: CliFailure, format: DoctorReportFormat) {
+  if (failure.kind === "config") return { action: "fix-config", file: failure.file };
+  if (failure.kind === "internal")
+    return { action: "report-bug", guide: doctorBugGuide.description };
+  return {
+    action: "correct-invocation",
+    command: format === "agent" ? "vite-doctor --help --format agent" : "vite-doctor --help",
+  };
+}
+
 export function writeCliError(
   message: string,
   format: DoctorReportFormat,
-  failure: { kind: "invocation" | "config"; file?: string; code?: string } = {
-    kind: "invocation",
-  },
+  failure: CliFailure = { kind: "invocation" },
 ): void {
   if (format === "json" || format === "agent") {
     const indentation = format === "agent" ? undefined : 2;
@@ -99,14 +118,7 @@ export function writeCliError(
           schema: format === "agent" ? "vite-doctor.agent/v3" : "vite-doctor.report/v4",
           status: "failed",
           error: { kind: failure.kind, message, file: failure.file, code: failure.code },
-          next:
-            failure.kind === "config"
-              ? { action: "fix-config", file: failure.file }
-              : {
-                  action: "correct-invocation",
-                  command:
-                    format === "agent" ? "vite-doctor --help --format agent" : "vite-doctor --help",
-                },
+          next: failedNext(failure, format),
         },
         null,
         indentation,
@@ -140,7 +152,8 @@ export function writeCliError(
     );
     return;
   }
-  process.stderr.write(`${failure.code ? `[${failure.code}] ${message}` : message}\n`);
+  const text = failure.kind === "internal" ? `Vite Doctor crashed: ${message}` : message;
+  process.stderr.write(`${failure.code ? `[${failure.code}] ${text}` : text}\n`);
 }
 
 export function isDirectory(path: string): boolean {

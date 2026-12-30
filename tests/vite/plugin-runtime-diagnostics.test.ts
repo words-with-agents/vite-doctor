@@ -410,6 +410,9 @@ test("a burst of reports decodes an unchanged source map once and follows every 
   ]);
   expect(decodes).toBe(1);
 
+  await locations("/b.vue:1:1", "/a.vue:1:2", "/b.vue:1:2", "/a.vue:2:2");
+  expect(decodes).toBe(1);
+
   expect(await locations("/b.vue:2:1", "/broken.vue:2:1", "/broken.vue:1:1")).toEqual([
     { file: "/app/b.vue", line: 2, column: 1 },
     { file: "/app/broken.vue" },
@@ -418,7 +421,10 @@ test("a burst of reports decodes an unchanged source map once and follows every 
 
   await locations("/a.vue:1:1");
   first.mappings = mapped("/app/a.vue", 2).mappings;
-  expect(await locations("/a.vue:2:1")).toEqual([{ file: "/app/a.vue", line: 3, column: 1 }]);
+  expect(await locations("/b.vue:1:3", "/a.vue:2:1", "/b.vue:2:3", "/a.vue:1:3")).toEqual([
+    { file: "/app/a.vue", line: 3, column: 1 },
+  ]);
+  expect(decodes).toBe(2);
   first.sources[0] = "/app/other.vue";
   expect(await locations("/a.vue:2:1")).toEqual([{ file: "/app/a.vue" }]);
 });

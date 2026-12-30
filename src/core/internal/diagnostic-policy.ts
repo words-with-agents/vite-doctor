@@ -288,18 +288,17 @@ export function settleDiagnosticIdentity(
 
 type ConfigSuppression = NonNullable<DoctorConfig["suppressions"]>[number];
 
+interface IndexedSuppression {
+  suppression: ConfigSuppression;
+  index: number;
+}
+
 export function unusedConfigSuppressionEntries(
   root: string,
   config: DoctorConfig,
   diagnostics: Diagnostic[],
-): Array<{ suppression: ConfigSuppression; index: number }> {
-  const suppressions = new ConfigSuppressions(root, config.suppressions);
-  return (config.suppressions ?? [])
-    .map((suppression, index) => ({ suppression, index }))
-    .filter(
-      ({ suppression }) =>
-        !diagnostics.some((diagnostic) => suppressions.matches(suppression, diagnostic)),
-    );
+): IndexedSuppression[] {
+  return new ConfigSuppressions(root, config.suppressions).unused(diagnostics);
 }
 
 export function matchesSuppressionFile(relativePath: string, pattern: string): boolean {
@@ -313,17 +312,58 @@ export function canMatchBroadConfigSuppression(ruleId: string): boolean {
 class ConfigSuppressions {
   private readonly fileMatchers = new Map<string, (path: string) => boolean>();
   private readonly relativePaths = new Map<string, string>();
+  private readonly entries: IndexedSuppression[];
+  /** Entries that name one path, by that path. */
+  private readonly exact: Map<string | undefined, IndexedSuppression[]>;
+  /** The Rules `exact` entries name, so other findings never resolve their path. */
+  private readonly exactRules: Set<string | undefined>;
+  /** Entries without a file or with a glob, which any path may match. */
+  private readonly scanned: IndexedSuppression[];
 
   constructor(
     private readonly root: string,
-    private readonly entries: readonly ConfigSuppression[] = [],
-  ) {}
-
-  first(diagnostic: Diagnostic): ConfigSuppression | undefined {
-    return this.entries.find((suppression) => this.matches(suppression, diagnostic));
+    suppressions: readonly ConfigSuppression[] = [],
+  ) {
+    this.entries = suppressions.map((suppression, index) => ({ suppression, index }));
+    const namesPath = ({ suppression: { file } }: IndexedSuppression) =>
+      Boolean(file && !file.includes("*"));
+    const exact = this.entries.filter(namesPath);
+    this.exact = Map.groupBy(exact, ({ suppression }) => suppression.file);
+    this.exactRules = new Set(exact.map(({ suppression }) => suppression.ruleId || undefined));
+    this.scanned = this.entries.filter((entry) => !namesPath(entry));
   }
 
-  matches(suppression: ConfigSuppression, diagnostic: Diagnostic): boolean {
+  first(diagnostic: Diagnostic): ConfigSuppression | undefined {
+    const exact = this.exactFor(diagnostic).find(({ suppression }) =>
+      this.matches(suppression, diagnostic),
+    );
+    for (const { suppression, index } of this.scanned) {
+      if (exact && exact.index < index) break;
+      if (this.matches(suppression, diagnostic)) return suppression;
+    }
+    return exact?.suppression;
+  }
+
+  unused(diagnostics: readonly Diagnostic[]): IndexedSuppression[] {
+    const used = new Set<IndexedSuppression>();
+    const exactCount = this.entries.length - this.scanned.length;
+    for (const diagnostic of diagnostics) {
+      if (used.size === exactCount) break;
+      for (const entry of this.exactFor(diagnostic))
+        if (!used.has(entry) && this.matches(entry.suppression, diagnostic)) used.add(entry);
+    }
+    for (const entry of this.scanned)
+      if (diagnostics.some((diagnostic) => this.matches(entry.suppression, diagnostic)))
+        used.add(entry);
+    return this.entries.filter((entry) => !used.has(entry));
+  }
+
+  private exactFor(diagnostic: Diagnostic): IndexedSuppression[] {
+    if (!this.exactRules.has(diagnostic.ruleId) && !this.exactRules.has(undefined)) return [];
+    return this.exact.get(this.relativePath(diagnostic)) ?? [];
+  }
+
+  private matches(suppression: ConfigSuppression, diagnostic: Diagnostic): boolean {
     if (suppression.ruleId && suppression.ruleId !== diagnostic.ruleId) return false;
     // Broad entries must not hide the warning that reports them as unused.
     if (!suppression.ruleId && !canMatchBroadConfigSuppression(diagnostic.ruleId)) return false;

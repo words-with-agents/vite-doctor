@@ -1,7 +1,6 @@
 import { propertyName } from "../../../core/ast.js";
 import { defu } from "defu";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { pathToRegexp } from "path-to-regexp";
 import { join, relative } from "pathe";
 import { createRouter, toRouteMatcher } from "radix3";
 import type { Expression, ObjectExpression } from "oxc-parser";
@@ -124,7 +123,7 @@ export function otherRouteOwners(fs: RuleFileSystem, project: ProjectInfo) {
     staticRouteRules(fs, root, manifest ? nuxt?.routeRules : undefined);
   if (!rules) return null;
   const routeRules = toRouteMatcher(createRouter({ routes: rules }));
-  const pages = pagePatterns(fs, root, manifest);
+  const pages = pageMatcher(fs, root, manifest);
   const resolvedHandlers = manifest?.resolvedServerHandlers;
   const getHandlers = (resolvedHandlers ?? manifest?.serverHandlers ?? []).flatMap(
     ({ route, method, middleware }) =>
@@ -146,7 +145,7 @@ export function otherRouteOwners(fs: RuleFileSystem, project: ProjectInfo) {
     const rule = defu({}, ...routeRules.matchAll(route).reverse()) as RouteRule;
     return (
       Boolean(rule.redirect || rule.proxy) ||
-      pages.some((pattern) => pattern.test(route)) ||
+      pages(route) ||
       serverRoutes.matchAll(route).length > 0
     );
   };
@@ -160,7 +159,7 @@ function decodePath(path: string) {
   }
 }
 
-function pagePatterns(
+function pageMatcher(
   fs: RuleFileSystem,
   root: string,
   manifest: NonNullable<ProjectInfo["nuxt"]>["manifest"],
@@ -180,14 +179,15 @@ function pagePatterns(
     : ["app/pages", "pages"].flatMap((dir) =>
         routeFiles(fs, join(root, dir), /\.(vue|[cm]?[jt]sx?)$/).map(filePagePath),
       );
-  return paths.flatMap((path) => {
+  const literals = new Set<string>();
+  const patterns = paths.flatMap((path) => {
     if (typeof path !== "string" || !path.startsWith("/") || /^\/:\w+\(\.\*\)[*+?]?\/?$/.test(path))
       return [];
+    if (!/^(?:\\.|[^\\:])*:/.test(path)) {
+      literals.add(foldCase(path.replace(/\\(.)/g, "$1")));
+      return [];
+    }
     try {
-      if (!/^(?:\\.|[^\\:])*:/.test(path)) {
-        const value = path.replace(/\\(.)/g, "$1");
-        return [pathToRegexp({ tokens: [{ type: "text", value }] }).regexp];
-      }
       const pattern = path.replace(/\\.|(:\w+)\(\)/g, (token, parameter) =>
         parameter ? `${parameter}([^/]+?)` : token,
       );
@@ -195,6 +195,17 @@ function pagePatterns(
     } catch {
       return [];
     }
+  });
+  return (route: string) =>
+    literals.has(foldCase(route)) || patterns.some((pattern) => pattern.test(route));
+}
+
+// Vue Router matches paths with the `i` flag, which maps one code unit to one and never moves a
+// non-ASCII character into ASCII: "ß" is not "SS", and the Kelvin sign is not "k".
+function foldCase(path: string) {
+  return path.replace(/[^]/g, (char) => {
+    const upper = char.toUpperCase();
+    return upper.length === 1 && (char < "\x80" || upper >= "\x80") ? upper : char;
   });
 }
 
