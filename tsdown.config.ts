@@ -16,6 +16,15 @@ const compiler = readFileSync(new URL(import.meta.resolve("typescript")), "utf8"
 const dev = process.argv.includes("--no-dts");
 const brotliQuality = dev ? 1 : constants.BROTLI_MAX_QUALITY;
 
+const packing = process.env.npm_lifecycle_event === "prepack";
+if (packing) {
+  // Preserve the exact source bytes for postpack, including checkout-specific line endings.
+  writeFileSync(
+    new URL("./node_modules/.doctor-prepack.json", import.meta.url),
+    readFileSync(new URL("./package.json", import.meta.url)),
+  );
+}
+
 function compressModule(fileName: string, code: string, names: string[]) {
   const loader = posix.relative(posix.dirname(fileName), "load-compressed.mjs");
   const bindings = names.map((name, i) => `${name}:e${i}`).join(",");
@@ -88,7 +97,7 @@ export default defineConfig({
     },
     // The list follows the lockfile, so only the packed manifest carries it. A tracked copy went
     // stale with every dependency update and every build then rewrote package.json.
-    inlinedDependencies: process.env.npm_lifecycle_event === "prepack",
+    inlinedDependencies: packing,
   },
   minify: true,
   treeshake: {
