@@ -307,20 +307,29 @@ function createFacts(
   evidence: LocalEvidence,
   isModule: () => boolean,
 ): (value: Node) => ValueFacts {
-  const settled = new Map<Node, ValueFacts>();
+  const settled = new Map<Node, { result: ValueFacts; functions: Set<Node> }>();
   let unsettled = 0;
+  /** The functions the current read uses as values. */
+  let functions = new Set<Node>();
 
   /**
    * Reads the facts of `key` once, unless they depend on the bindings already being read. That
-   * happens when the read meets one of them, or reads a function as a value: `f` is an owned value
-   * outside a call to `f`, but unknown inside it.
+   * happens when the read meets one of them, or uses a function being called as a value: `f` is an
+   * owned value outside a call to `f`, but unknown inside it.
    */
-  function once(key: Node, read: () => ValueFacts): ValueFacts {
+  function once(key: Node, seen: Set<Node>, read: () => ValueFacts): ValueFacts {
     const known = settled.get(key);
-    if (known) return known;
+    if (known?.functions.isDisjointFrom(seen)) {
+      for (const fn of known.functions) functions.add(fn);
+      return known.result;
+    }
+    const outer = functions;
     const before = unsettled;
+    functions = new Set();
     const result = read();
-    if (unsettled === before) settled.set(key, result);
+    if (unsettled === before) settled.set(key, { result, functions });
+    for (const fn of functions) outer.add(fn);
+    functions = outer;
     return result;
   }
 
@@ -377,7 +386,7 @@ function createFacts(
       return UNKNOWN;
     const target = callee.type === "Identifier" ? evidence.binding(callee) : null;
     if (!target || alreadyReading(target, seen)) return UNKNOWN;
-    return once(target.node, () => returnFacts(target, new Set(seen).add(target.node)));
+    return once(target.node, seen, () => returnFacts(target, new Set(seen).add(target.node)));
   }
 
   function returnFacts(target: Binding, seen: Set<Node>): ValueFacts {
@@ -418,14 +427,14 @@ function createFacts(
     if (bindingWritten(evidence, target)) return UNKNOWN;
     const { init } = target;
     if (!init) return UNKNOWN;
-    const initFacts = () => once(init, () => facts(init, new Set(seen).add(target.node)));
+    const initFacts = () => once(init, seen, () => facts(init, new Set(seen).add(target.node)));
     if (target.kind === "parameter") return { ...UNKNOWN, notUndefined: initFacts().notUndefined };
     // `const` and `let` throw before their initializer runs, so a read never sees `undefined`
     // there. `var` is hoisted and does.
     if (target.kind !== "const" && target.kind !== "let") return UNKNOWN;
     if (canHaveUntrackedWrites(target.node, target.kind)) return UNKNOWN;
     if (init.end > reference.start) return UNKNOWN;
-    if (isFunctionNode(expression(init, true))) unsettled++;
+    if (isFunctionNode(expression(init, true))) functions.add(target.node);
     return { ...initFacts(), truthy: false };
   }
 

@@ -71,6 +71,12 @@ test.each([
     "function v0() { return {} }",
     "v36()",
   ],
+  [
+    "function values",
+    (index: number, a: number, b: number) => `const v${index} = flag ? v${a} : v${b}`,
+    "const v0 = () => true",
+    "v36",
+  ],
 ])("proves an argument whose branches share earlier %s", async (_, step, first, argument) => {
   const steps = Array.from({ length: 36 }, (_, index) =>
     step(index + 1, index, Math.max(0, index - 1)),
@@ -84,14 +90,18 @@ test.each([
 test("reads a cycle between a function and its value the same in any call order", async () => {
   const source = (...calls: string[]) => `export {}
 const held = get()
-const self = () => held
+const alias = held
+const self = () => alias
 function get() { return self }
 function use(x = {}) { return x }
 ${calls.join("\n")}
 `;
-  expect(await lines(noDeadParameterDefault, source("use(held)"))).toEqual([5]);
+  expect(await lines(noDeadParameterDefault, source("use(held)"))).toEqual([6]);
   expect(await lines(noDeadParameterDefault, source("use(self())", "use(held)"))).toEqual([]);
   expect(await lines(noDeadParameterDefault, source("use(held)", "use(self())"))).toEqual([]);
+  expect(
+    await lines(noDeadParameterDefault, source("use(held)", "use(alias)", "use(self())")),
+  ).toEqual([]);
 });
 
 test("keeps defaults when the argument is a mutable namespace export", async () => {
