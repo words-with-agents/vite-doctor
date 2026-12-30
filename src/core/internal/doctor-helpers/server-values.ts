@@ -40,25 +40,61 @@ function isFalsyLiteralValue(node: NodeOf<"Literal">): boolean {
   return !regex && !value;
 }
 
+/** One question about a value, with the answers it already has for the values it reads. */
+export type ValueEvaluation = {
+  path: Set<Node>;
+  results: Map<Node, boolean>;
+  cycles: number;
+};
+
+export function newEvaluation(): ValueEvaluation {
+  return { path: new Set(), results: new Map(), cycles: 0 };
+}
+
+function evaluateOnce(value: Node, evaluation: ValueEvaluation, evaluate: () => boolean): boolean {
+  const { path, results } = evaluation;
+  const known = results.get(value);
+  if (known !== undefined) return known;
+  if (path.has(value)) {
+    evaluation.cycles++;
+    return false;
+  }
+  const cycles = evaluation.cycles;
+  path.add(value);
+  const result = evaluate();
+  path.delete(value);
+  // An answer that met a cycle depends on where the evaluation entered it.
+  if (evaluation.cycles === cycles) results.set(value, result);
+  return result;
+}
+
 // Only `const` and getter-only `computed()` bindings count, so no later write can fill them on the server.
 export function isEmptyOnServer(
   node: MaybeNode,
   context: GuardContext,
-  seen = new Set<Node>(),
+  evaluation = newEvaluation(),
 ): boolean {
   const value = unwrapExpression(node, TYPE_AND_PARENS);
-  if (!value || seen.has(value)) return false;
+  return (
+    !!value &&
+    evaluateOnce(value, evaluation, () => isValueEmptyOnServer(value, context, evaluation))
+  );
+}
+
+function isValueEmptyOnServer(
+  value: Node,
+  context: GuardContext,
+  evaluation: ValueEvaluation,
+): boolean {
   if (context.provenClientFlag?.(value)) return true;
-  seen = new Set(seen);
-  seen.add(value);
   switch (value.type) {
     case "Literal":
       return isFalsyLiteralValue(value);
     case "Identifier":
       if (value.name === "undefined") return !hasLocalBinding(value);
       return (
-        isWatchedValueEmptyOnServer(value, context, seen) ||
-        isEmptyOnServer(constInitializer(value), context, seen)
+        isWatchedValueEmptyOnServer(value, context, evaluation) ||
+        isEmptyOnServer(constInitializer(value), context, evaluation)
       );
     case "UnaryExpression":
       return value.operator === "void";
@@ -66,15 +102,16 @@ export function isEmptyOnServer(
       return !context.initialRender && guardAvailabilityCheck(value, context) === "defined";
     case "LogicalExpression":
       return value.operator === "&&"
-        ? isEmptyOnServer(value.left, context, seen) || isEmptyOnServer(value.right, context, seen)
+        ? isEmptyOnServer(value.left, context, evaluation) ||
+            isEmptyOnServer(value.right, context, evaluation)
         : ["||", "??"].includes(value.operator) &&
-            isEmptyOnServer(value.left, context, seen) &&
-            isEmptyOnServer(value.right, context, seen);
+            isEmptyOnServer(value.left, context, evaluation) &&
+            isEmptyOnServer(value.right, context, evaluation);
     case "ConditionalExpression":
       return (
-        isEmptyOnServer(value.alternate, context, seen) &&
-        (isEmptyOnServer(value.test, context, seen) ||
-          isEmptyOnServer(value.consequent, context, seen))
+        isEmptyOnServer(value.alternate, context, evaluation) &&
+        (isEmptyOnServer(value.test, context, evaluation) ||
+          isEmptyOnServer(value.consequent, context, evaluation))
       );
     case "MemberExpression": {
       const name = getRuntimeFlagName(value);
@@ -93,7 +130,7 @@ export function isEmptyOnServer(
       if (isVueCall(init, "useTemplateRef")) return true;
       if (!context.initialRender && isRefFilledOnlyOnClient(object, init, context)) return true;
       if (!isVueCall(init, "computed") || init.arguments.length !== 1) return false;
-      return functionResultIsEmptyOnServer(init.arguments[0], context, seen);
+      return functionResultIsEmptyOnServer(init.arguments[0], context, evaluation);
     }
     default:
       return false;
@@ -384,10 +421,13 @@ export function isProvenClientWrite(node: Node, context: GuardContext): boolean 
 
 export function returnsDefinedOnServer(initializer: FunctionNode, source: string): boolean {
   const context = { source };
-  function defined(node: MaybeNode, seen = new Set<Node>()): boolean {
+  const evaluation = newEvaluation();
+  const emptiness = newEvaluation();
+  function defined(node: MaybeNode): boolean {
     const value = unwrapExpression(node, TYPE_AND_PARENS);
-    if (!value || seen.has(value)) return false;
-    const next = new Set(seen).add(value);
+    return !!value && evaluateOnce(value, evaluation, () => isValueDefined(value));
+  }
+  function isValueDefined(value: Node): boolean {
     switch (value.type) {
       case "Literal":
       case "TemplateLiteral":
@@ -396,20 +436,20 @@ export function returnsDefinedOnServer(initializer: FunctionNode, source: string
       case "UnaryExpression":
         return value.operator !== "void";
       case "Identifier":
-        return defined(constInitializer(value), next);
+        return defined(constInitializer(value));
       case "ConditionalExpression":
-        return isEmptyOnServer(value.test, context)
-          ? defined(value.alternate, next)
-          : isTruthyOnServer(value.test, context)
-            ? defined(value.consequent, next)
-            : defined(value.consequent, next) && defined(value.alternate, next);
+        return isEmptyOnServer(value.test, context, emptiness)
+          ? defined(value.alternate)
+          : isTruthyOnServer(value.test, context, emptiness)
+            ? defined(value.consequent)
+            : defined(value.consequent) && defined(value.alternate);
       case "LogicalExpression":
-        if (value.operator === "??") return defined(value.right, next);
-        if (!defined(value.left, next)) return false;
+        if (value.operator === "??") return defined(value.right);
+        if (!defined(value.left)) return false;
         return (
-          (value.operator === "&&" && isEmptyOnServer(value.left, context)) ||
-          (value.operator === "||" && isTruthyOnServer(value.left, context)) ||
-          defined(value.right, next)
+          (value.operator === "&&" && isEmptyOnServer(value.left, context, emptiness)) ||
+          (value.operator === "||" && isTruthyOnServer(value.left, context, emptiness)) ||
+          defined(value.right)
         );
       default:
         return false;
@@ -433,10 +473,10 @@ export function returnsDefinedOnServer(initializer: FunctionNode, source: string
 export function functionResultIsEmptyOnServer(
   fn: MaybeNode,
   context: GuardContext,
-  seen: Set<Node>,
+  evaluation: ValueEvaluation,
 ): boolean {
   if (!isFunctionNode(fn) || fn.async || fn.generator) return false;
-  if (fn.body?.type !== "BlockStatement") return isEmptyOnServer(fn.body, context, seen);
+  if (fn.body?.type !== "BlockStatement") return isEmptyOnServer(fn.body, context, evaluation);
   const returns: NodeOf<"ReturnStatement">[] = [];
   walk(fn.body, (node) => {
     if (node.type === "ReturnStatement" && getDoctorParents(node).find(isFunctionNode) === fn)
@@ -445,13 +485,13 @@ export function functionResultIsEmptyOnServer(
   return returns.every(
     (statement) =>
       !statement.argument ||
-      isEmptyOnServer(statement.argument, context, seen) ||
-      isAfterServerExit(statement, context) ||
+      isEmptyOnServer(statement.argument, context, evaluation) ||
+      isAfterServerExit(statement, context, evaluation) ||
       getDoctorParents(statement).some(
         (parent) =>
           parent.type === "IfStatement" &&
           isDescendantOf(statement, parent.consequent) &&
-          isEmptyOnServer(parent.test, context, seen),
+          isEmptyOnServer(parent.test, context, evaluation),
       ),
   );
 }

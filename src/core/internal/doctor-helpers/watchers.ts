@@ -27,6 +27,7 @@ import { getDoctorParents, type GuardContext, guardSfc } from "./guard-context.j
 import {
   functionResultIsEmptyOnServer,
   isVueUseCall,
+  type ValueEvaluation,
   verifiedCallSource,
 } from "./server-values.js";
 import { getFunctionLikeName } from "./client-context.js";
@@ -132,7 +133,7 @@ function hasLazyWatchOptions(node: MaybeNode, watch: boolean): boolean {
 export function isWatchedValueEmptyOnServer(
   identifier: Identifier,
   context: GuardContext,
-  seen: Set<Node>,
+  evaluation: ValueEvaluation,
 ): boolean {
   const name = identifier.name;
   for (const scope of getDoctorParents(identifier)) {
@@ -159,7 +160,7 @@ export function isWatchedValueEmptyOnServer(
     )
       return false;
     const source = unwrapExpression(call.arguments[0], TYPE_AND_PARENS);
-    if (isFunctionNode(source)) return functionResultIsEmptyOnServer(source, context, seen);
+    if (isFunctionNode(source)) return functionResultIsEmptyOnServer(source, context, evaluation);
     if (source.type !== "Identifier") return false;
     const init = unwrapExpression(constInitializer(source), TYPE_AND_PARENS);
     if (isVueCall(init, "useTemplateRef")) return true;
@@ -167,7 +168,7 @@ export function isWatchedValueEmptyOnServer(
       init?.type === "CallExpression" &&
       isVueCall(init, "computed") &&
       init.arguments.length === 1 &&
-      functionResultIsEmptyOnServer(init.arguments[0], context, seen)
+      functionResultIsEmptyOnServer(init.arguments[0], context, evaluation)
     );
   }
   return false;
