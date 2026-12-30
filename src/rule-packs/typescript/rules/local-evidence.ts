@@ -144,7 +144,7 @@ export function createLocalEvidence(
 export type LocalEvidence = ReturnType<typeof createLocalEvidence>;
 
 export function bindingWritten(evidence: LocalEvidence, target: Binding): boolean {
-  return evidence.references(target.node).some((use) => evidence.written(use));
+  return evidence.bindingWrites(target).length > 0;
 }
 
 function bind(pattern: MaybeNode, scope: Scope, info: Omit<Binding, "node" | "written" | "owner">) {

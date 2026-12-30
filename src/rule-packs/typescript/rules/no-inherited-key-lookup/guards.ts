@@ -1,5 +1,5 @@
 import type { Node, NodeOf } from "../../../../core/ast.js";
-import { expression } from "../local-evidence.js";
+import { bindingWritten, expression } from "../local-evidence.js";
 import { arrayGuard, calleeText } from "./callers.js";
 import { filterGuards, findGuards, keyKind } from "./keys.js";
 import { localUpdate } from "./reads.js";
@@ -13,11 +13,7 @@ export function stableBinding(state: InheritedKeyState, node: MaybeNode) {
   if (value?.type !== "Identifier") return;
   const binding = state.evidence.binding(value);
   if (!binding || binding.written || binding.kind === "ambiguous") return;
-  if (
-    binding.kind !== "const" &&
-    state.evidence.references(binding.node).some((reference) => state.evidence.written(reference))
-  )
-    return;
+  if (binding.kind !== "const" && bindingWritten(state.evidence, binding)) return;
   return binding;
 }
 
