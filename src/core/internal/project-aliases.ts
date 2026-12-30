@@ -3,7 +3,7 @@ import { dirname, resolve } from "pathe";
 import type { RuleFileSystem } from "../primitives.js";
 import { loadProjectTypeScript } from "./project-typescript.js";
 import { parseTypeConfig, typeFiles } from "./typescript-config.js";
-import { matchViteAlias, readStaticViteResolution } from "./vite-aliases.js";
+import { readStaticViteResolution } from "./vite-aliases.js";
 
 type TsconfigPaths = ReadonlyMap<string, string[]>;
 export type PathLookup = (importer: string, specifier: string) => string[] | null | undefined;
@@ -116,7 +116,7 @@ export function projectAliases(
   const vite = readStaticViteResolution(fs, viteRoot);
   let tsconfig: PathLookup | undefined;
   return (importer, specifier) => {
-    const alias = matchViteAlias(vite.aliases, specifier);
+    const alias = vite.matchAlias(specifier);
     // Vite resolves an alias before any tsconfig plugin, and an unreadable entry may be the match.
     if (alias) return alias.path === undefined ? null : [alias.path];
     if (!tsconfig) {

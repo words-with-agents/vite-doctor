@@ -16,32 +16,33 @@ import {
 const PATH_MODULES = new Set(["path", "node:path"]);
 const URL_MODULES = new Set(["url", "node:url"]);
 
-export type StaticViteAlias = [find: string | undefined, replacement: string | undefined];
+type StaticViteAlias = [find: string | undefined, replacement: string | undefined];
+/** Answers `{}` when an alias Doctor can't read statically may be the match. */
+export type ViteAliasLookup = (source: string) => { path?: string } | undefined;
 
-export function readStaticViteAliases(fs: RuleFileSystem, root: string): StaticViteAlias[] {
-  return readStaticViteResolution(fs, root).aliases;
+export function readStaticViteAliases(fs: RuleFileSystem, root: string): ViteAliasLookup {
+  return readStaticViteResolution(fs, root).matchAlias;
 }
 
 export function readStaticViteResolution(
   fs: RuleFileSystem,
   root: string,
-): { aliases: StaticViteAlias[]; tsconfigPaths: boolean } {
-  const unresolved: StaticViteAlias = [undefined, undefined];
+): { matchAlias: ViteAliasLookup; tsconfigPaths: boolean } {
   for (const name of VITE_CONFIG_FILES) {
     const file = resolve(root, name);
     const text = fs.readText(file);
     if (text === undefined) continue;
     const scope = analyzeScript(text, scopeDialect(file));
     const config = scope && staticConfig(scope);
-    if (!scope || !config) return { aliases: [unresolved], tsconfigPaths: false };
+    if (!scope || !config) return { matchAlias: () => ({}), tsconfigPaths: false };
     if (!config.has("resolve")) break;
     const options = objectProperties(scope, config.get("resolve"));
-    if (!options) return { aliases: [unresolved], tsconfigPaths: false };
+    if (!options) return { matchAlias: () => ({}), tsconfigPaths: false };
     const enabled = resolveConst(scope, options.get("tsconfigPaths"));
     const tsconfigPaths = enabled?.type === "Literal" && enabled.value === true;
-    return { aliases: readAliases(scope, options, file), tsconfigPaths };
+    return { matchAlias: viteAliasLookup(readAliases(scope, options, file)), tsconfigPaths };
   }
-  return { aliases: [], tsconfigPaths: false };
+  return { matchAlias: () => undefined, tsconfigPaths: false };
 }
 
 function readAliases(
@@ -73,19 +74,37 @@ function readAliases(
     : [unresolved];
 }
 
-export function matchViteAlias(
-  aliases: StaticViteAlias[],
-  source: string,
-): { path?: string } | undefined {
+/**
+ * The first alias in config order wins. An alias matches a whole specifier or a prefix of it that
+ * ends before a `/`, so a lookup only has to try those prefixes.
+ */
+function viteAliasLookup(aliases: StaticViteAlias[]): ViteAliasLookup {
+  const byFind = new Map<string, { order: number; replacement: string | undefined }>();
+  let unreadable = false;
   for (let [find, replacement] of aliases) {
-    if (find === undefined) return {};
+    if (find === undefined) {
+      unreadable = true;
+      break;
+    }
     if (find.endsWith("/") && replacement?.endsWith("/")) {
       find = find.slice(0, -1);
       replacement = replacement.slice(0, -1);
     }
-    if (source === find || source.startsWith(`${find}/`))
-      return { path: replacement && replacement + source.slice(find.length) };
+    if (!byFind.has(find)) byFind.set(find, { order: byFind.size, replacement });
   }
+  return (source) => {
+    let length = source.length;
+    let match = byFind.get(source);
+    for (let end = source.indexOf("/"); end !== -1; end = source.indexOf("/", end + 1)) {
+      const alias = byFind.get(source.slice(0, end));
+      if (alias && (!match || alias.order < match.order)) {
+        match = alias;
+        length = end;
+      }
+    }
+    if (!match) return unreadable ? {} : undefined;
+    return { path: match.replacement && match.replacement + source.slice(length) };
+  };
 }
 
 function aliasReplacement(

@@ -12,9 +12,8 @@ import {
   type ScopeVariable,
 } from "../../../../../core/internal/script-scope.js";
 import {
-  matchViteAlias,
   readStaticViteAliases,
-  type StaticViteAlias,
+  type ViteAliasLookup,
 } from "../../../../../core/internal/vite-aliases.js";
 import { readNuxtConfigObject } from "../i18n-locales.js";
 import { indexScriptScope } from "../vue-api.js";
@@ -141,16 +140,16 @@ function moduleBase(state: TracerState, from: string, source: string): string | 
   if (nuxt) return sourcePath(source, [...appAliases(nuxt), ["~~", root], ["@@", root]], root);
 }
 
-export function viteAlias(state: TracerState, source: string): ReturnType<typeof matchViteAlias> {
+export function viteAlias(state: TracerState, source: string): ReturnType<ViteAliasLookup> {
   const { root, nuxt } = state.ctx.project;
   if (nuxt) return;
   const key = `vue:vite-aliases:${root}`;
-  let aliases = state.ctx.cache.get<StaticViteAlias[]>(key);
-  if (!aliases) {
-    aliases = readStaticViteAliases(state.ctx.fs, root);
-    state.ctx.cache.set(key, aliases);
+  let matchAlias = state.ctx.cache.get<ViteAliasLookup>(key);
+  if (!matchAlias) {
+    matchAlias = readStaticViteAliases(state.ctx.fs, root);
+    state.ctx.cache.set(key, matchAlias);
   }
-  return matchViteAlias(aliases, source);
+  return matchAlias(source);
 }
 
 export function resolveModuleFile(state: TracerState, from: string, source: string): string | null {
