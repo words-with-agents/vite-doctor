@@ -57,6 +57,17 @@ export function buildImportResolver(
 ): HostImportResolver {
   const staticModules = new Map<string, Map<string, string | undefined>>();
   const dynamicModules = new Map<string, Map<string, string | undefined>>();
+  const vueModules = new Map<string, readonly string[]>();
+  function modulesOf(importer: string): readonly string[] {
+    if (!importer.endsWith(".vue")) return [importer];
+    let modules = vueModules.get(importer);
+    if (!modules) {
+      const imported = context.getModuleInfo(importer)?.importedIds ?? [];
+      modules = [importer, ...imported.filter((id) => vueScriptOwner(id) === importer)];
+      vueModules.set(importer, modules);
+    }
+    return modules;
+  }
   function edges(id: string, walkDynamic?: typeof import("./core/internal/facts.js").walkAstFacts) {
     const dynamic = walkDynamic !== undefined;
     const modules = dynamic ? dynamicModules : staticModules;
@@ -124,14 +135,8 @@ export function buildImportResolver(
       kind === "dynamic-import"
         ? (await import("./core/internal/facts.js")).walkAstFacts
         : undefined;
-    const candidates = [importer];
-    if (importer.endsWith(".vue")) {
-      for (const id of context.getModuleInfo(importer)?.importedIds ?? []) {
-        if (vueScriptOwner(id) === importer) candidates.push(id);
-      }
-    }
     const matches = new Set<string | undefined>();
-    for (const id of candidates) {
+    for (const id of modulesOf(importer)) {
       const imports = edges(id, walkDynamic);
       if (imports.has(source)) matches.add(imports.get(source));
     }
