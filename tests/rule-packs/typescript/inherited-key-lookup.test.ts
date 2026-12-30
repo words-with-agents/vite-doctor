@@ -240,6 +240,11 @@ test.each([
     1,
   ],
   [
+    "a key reassigned from a nested function",
+    "function read(values: Record<string, string>, key: string, other: string) { const reset = () => { key = other }; if (Object.hasOwn(values, key)) { reset(); return values[key] } }",
+    1,
+  ],
+  [
     "an ignored find callback check",
     "function read(values: Record<string, string>, keys: string[]) { const key = keys.find(candidate => { Object.hasOwn(values, candidate); return true }); return key && values[key] }",
     1,
