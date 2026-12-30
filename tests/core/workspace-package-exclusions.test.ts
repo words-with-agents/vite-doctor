@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { matchesGlob } from "node:path";
 import { join } from "pathe";
 import { afterEach, expect, test } from "vite-plus/test";
 import { declaredWorkspacePackages } from "../../src/core/internal/workspace-packages.ts";
@@ -26,6 +27,8 @@ async function excludedBy(...patterns: string[]): Promise<string[]> {
 
 test.each([
   [["packages/a"], ["packages/a"]],
+  [["packages/a", "PACKAGES/A"], ["packages/a"]],
+  [["PACKAGES/A", "packages/a"], ["packages/a"]],
   [["packages/a.b"], ["packages/a.b"]],
   [["packages/@s/b"], ["packages/@s/b"]],
   [["packages"], []],
@@ -42,6 +45,6 @@ test.each([
 });
 
 test("matches the case of a plain exclusion the way the platform does", async () => {
-  const ignoresCase = process.platform === "darwin" || process.platform === "win32";
+  const ignoresCase = matchesGlob("packages/a", "PACKAGES/A");
   expect(await excludedBy("PACKAGES/A")).toEqual(ignoresCase ? ["packages/a"] : []);
 });

@@ -16,6 +16,8 @@ import { isRecord, isStringRecord } from "./utils.js";
 /** Plain segments only: no glob syntax, dot segment, or empty segment. */
 const LITERAL_PATH = /^[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/;
 
+const LITERAL_IGNORES_CASE = CASE_INSENSITIVE && matchesGlob("a", "A");
+
 const FRAMEWORK_PRECEDENCE: DoctorFramework[] = ["nuxt", "nitro", "vue", "vite"];
 
 interface PackageManifest {
@@ -76,11 +78,11 @@ export async function declaredWorkspacePackages(root: string): Promise<Workspace
 }
 
 /**
- * `path.matchesGlob` compiles its pattern on every call. A pattern without glob syntax can only
+ * `path.matchesGlob` can evict compiled patterns from its cache. A pattern without glob syntax can only
  * match its own path, so it is looked up instead of being tried against every package.
  */
 function createPackageExclusion(patterns: string[]): (packageRoot: string) => boolean {
-  const pathKey = (path: string) => (CASE_INSENSITIVE ? path.toLowerCase() : path);
+  const pathKey = (path: string) => (LITERAL_IGNORES_CASE ? path.toLowerCase() : path);
   const literals = new Map<string, string>();
   const globs: string[] = [];
   for (const pattern of patterns) {
