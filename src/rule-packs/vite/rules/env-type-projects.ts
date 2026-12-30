@@ -111,6 +111,8 @@ function loadTypeProject(
     if (path?.endsWith(".vue")) return resolve(path);
   };
   const host: ts.CompilerHost = {
+    // Only imports and references matter here, and TypeScript still reads JSDoc in JavaScript files.
+    jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo,
     readFile,
     fileExists,
     directoryExists,
@@ -153,6 +155,7 @@ function loadTypeProject(
       });
     },
     getSourceFile(file, target) {
+      if (/\.d\.[cm]?ts$/.test(file)) return declarationSource(ctx, ts, file, target);
       const text = readFile(file);
       if (text === undefined) return undefined;
       if (!file.endsWith(".vue")) return ts.createSourceFile(file, text, target);
@@ -161,6 +164,11 @@ function loadTypeProject(
   };
   const program = ts.createProgram(parsed.fileNames, options, host);
   const sources = program.getSourceFiles();
+  // The next program reuses the imports collected from a shared declaration, never its statements.
+  const statements = ts.factory.createNodeArray();
+  for (const source of sources) {
+    if (source.isDeclarationFile) Object.assign(source, { statements });
+  }
   const files = new Set(sources.map(({ fileName }) => resolve(fileName)));
   for (const target of vueAliasTargets) {
     if (!files.has(target)) incomplete = true;
@@ -178,6 +186,28 @@ function loadTypeProject(
   };
 }
 
+/**
+ * Projects in a workspace load the same dependency declarations. What a program reads from one
+ * depends only on its text, the language version and the module format, so they share the parse.
+ */
+function declarationSource(
+  ctx: RuleContext,
+  typescript: TypeScriptModule,
+  file: string,
+  target: ts.ScriptTarget | ts.CreateSourceFileOptions,
+): ts.SourceFile | undefined {
+  const { languageVersion, impliedNodeFormat } =
+    typeof target === "object" ? target : { languageVersion: target };
+  const key = `vite:env-type-source:${languageVersion}:${impliedNodeFormat}:${file}`;
+  const cached = ctx.cache.get<ts.SourceFile>(key);
+  if (cached) return cached;
+  const text = ctx.fs.readText(file);
+  if (text === undefined) return undefined;
+  const source = typescript.createSourceFile(file, text, target);
+  ctx.cache.set(key, source);
+  return source;
+}
+
 /** The script blocks of a Vue SFC as one TypeScript source, so its imports and types resolve. */
 function vueSourceFile(
   typescript: typeof ts,
@@ -186,7 +216,12 @@ function vueSourceFile(
   target: ts.ScriptTarget | ts.CreateSourceFileOptions,
   scriptSources: Map<string, string>,
 ): ts.SourceFile {
-  const { descriptor } = loadVueCompilerSfc().parse(text, { filename: file });
+  const { descriptor } = loadVueCompilerSfc().parse(text, {
+    filename: file,
+    sourceMap: false,
+    // Leaves template expressions unparsed.
+    templateParseOptions: { prefixIdentifiers: false },
+  });
   const blocks = [descriptor.script, descriptor.scriptSetup];
   const script = blocks.flatMap((block) => (block ? [block.content] : []));
   const src = descriptor.script?.src;

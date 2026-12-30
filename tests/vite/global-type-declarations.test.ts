@@ -292,3 +292,31 @@ test.each([
     global ? [] : ["VITE0006", "VITE0011"],
   );
 });
+
+test("projects that share a dependency each see the declarations it imports", async () => {
+  const tsconfig = '{"compilerOptions":{"module":"esnext","moduleResolution":"bundler"}}';
+  const { diagnostics } = await runProjectFixture({
+    framework: "vite",
+    rules: [noUntypedEnv],
+    files: {
+      "node_modules/env-types/package.json": '{"name":"env-types","types":"./index.d.ts"}',
+      "node_modules/env-types/index.d.ts": 'export type { Env } from "./env.js";',
+      "node_modules/env-types/env.d.ts":
+        "export type Env = ImportMetaEnv; declare global { interface ImportMetaEnv { VITE_SHARED: string } }",
+      ...Object.fromEntries(
+        ["one", "two", "three"].flatMap((name) => [
+          [`packages/${name}/tsconfig.json`, tsconfig],
+          [
+            `packages/${name}/main.ts`,
+            `import type { Env } from "env-types"; export const env: Env = import.meta.env; import.meta.env.VITE_SHARED; import.meta.env.VITE_${name.toUpperCase()};`,
+          ],
+        ]),
+      ),
+    },
+  });
+  expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual([
+    "VITE_ONE",
+    "VITE_THREE",
+    "VITE_TWO",
+  ]);
+});
