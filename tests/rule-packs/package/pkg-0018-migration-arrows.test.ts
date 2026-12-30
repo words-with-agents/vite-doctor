@@ -180,6 +180,51 @@ describe.skipIf(!existsSync(cli))("PKG0018", { timeout: 60_000 }, () => {
     expect(run(oneCommit, "--changed")).toEqual([]);
   });
 
+  test("reads no historical files for swaps below the thresholds", () => {
+    const readsHistory = (root: string) => {
+      writeFileSync(join(root, "src/e.ts"), lodash("e"));
+      const trace = join(root, ".git", "trace.log");
+      vi.stubEnv("GIT_TRACE", trace);
+      try {
+        run(root, "--changed");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      const log = readFileSync(trace, "utf8");
+      expect(log).toContain("git log --no-walk=unsorted");
+      return log.includes("git show ");
+    };
+    const below = project((root) => {
+      swap(root, ["a"]);
+      commit(root, "refactor: a");
+      swap(root, ["b"]);
+      commit(root, "refactor: b");
+    });
+    expect(readsHistory(below)).toBe(false);
+    expect(readsHistory(project())).toBe(true);
+  });
+
+  test("finds a migration beside generated files that quote thousands of strings", () => {
+    const root = project((dir) => {
+      const generate = (revision: number) => {
+        for (const file of [0, 1, 2]) {
+          const suffix = (revision + file) % 4;
+          const keys = Array.from({ length: 1000 }, (_, key) => `  "key${key}-${suffix}",\n`);
+          writeFileSync(
+            join(dir, `src/generated${file}.ts`),
+            `export default [\n${keys.join("")}];\n`,
+          );
+        }
+        commit(dir, `chore: generate ${revision}`);
+      };
+      generate(0);
+      defaultHistory(dir);
+      for (const revision of [1, 2, 3]) generate(revision);
+    });
+    writeFileSync(join(root, "src/e.ts"), lodash("e"));
+    expect(run(root, "--changed")).toHaveLength(1);
+  });
+
   test("stays silent when a swap went back or a later commit added an importer", () => {
     const reversed = project((root) => {
       defaultHistory(root);
