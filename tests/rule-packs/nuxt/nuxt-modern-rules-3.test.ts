@@ -1248,6 +1248,70 @@ test("Nuxt keeps Nitro's order for overlapping cached wildcards after the rules 
   });
 });
 
+test("Nuxt resolves Nitro handlers and plugins with the aliases set at each build", async () => {
+  await withFixture(
+    {
+      "one/api/user.ts": "export default defineEventHandler(() => 1)",
+      "one/plugin.ts": "export default defineNitroPlugin(() => {})",
+      "two/api/user.ts": "export default defineEventHandler(() => 2)",
+      "two/plugin.ts": "export default defineNitroPlugin(() => {})",
+    },
+    {},
+    async (root) => {
+      const hooks = new Map<string, (payload?: any) => unknown>();
+      const nitroHooks = new Map<string, () => unknown>();
+      await nuxtDoctorModule({}, {
+        _version: "4.5.1",
+        options: { rootDir: root, srcDir: "app", buildDir: ".nuxt", modules: [] },
+        hook: (name: string, callback: (payload?: any) => unknown) => hooks.set(name, callback),
+        async callHook() {},
+      } as any);
+      const alias: Record<string, string> = {
+        "#api": "#feature/api",
+        "#feature": join(root, "one"),
+      };
+      const nitro = {
+        options: {
+          alias,
+          handlers: [
+            { handler: "#api/user.ts", route: "/user" },
+            { handler: "#feature/api/user.ts", route: "/feature" },
+          ],
+          plugins: ["#feature/plugin.ts"],
+        },
+        scannedHandlers: [],
+        hooks: { hook: (name: string, callback: () => unknown) => nitroHooks.set(name, callback) },
+      };
+      const captured = () => {
+        const manifest = JSON.parse(readFileSync(join(root, ".nuxt/doctor.manifest.json"), "utf8"));
+        return [
+          ...manifest.resolvedServerHandlers.map((handler: any) => handler.file),
+          ...manifest.nitroPlugins.map((file: string) => resolve(root, file)),
+        ];
+      };
+      await hooks.get("nitro:init")!(nitro);
+      expect(captured()).toEqual([
+        "one/api/user.ts",
+        "one/api/user.ts",
+        join(root, "one/plugin.ts"),
+      ]);
+      expect(nitro.options.alias).toBe(alias);
+      expect(Object.entries(alias)).toEqual([
+        ["#api", "#feature/api"],
+        ["#feature", join(root, "one")],
+      ]);
+
+      alias["#feature"] = join(root, "two");
+      await nitroHooks.get("compiled")!();
+      expect(captured()).toEqual([
+        "two/api/user.ts",
+        "two/api/user.ts",
+        join(root, "two/plugin.ts"),
+      ]);
+    },
+  );
+});
+
 test("Nuxt expands cached routes using the first registered wildcard handler", async () => {
   await withFixture({}, {}, async (root) => {
     const hooks = new Map<string, (payload?: any) => unknown>();
