@@ -71,6 +71,9 @@ test("parses page metadata once per save and forgets pages that leave the app", 
       rmSync(current);
       writeFileSync(next, source);
       await running.callHook("builder:watch", "unlink", current);
+      // Nuxt drops an app rebuild asked for while its 25ms debounce timer is still pending, and on
+      // a busy machine that timer can outlast the rebuild the unlink started.
+      await new Promise((resolve) => setTimeout(resolve, 30));
       await running.callHook("builder:watch", "add", next);
       current = next;
     };
