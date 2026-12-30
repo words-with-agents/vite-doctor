@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { matchesGlob } from "node:path";
 import { isAbsolute, relative, resolve } from "pathe";
 import type { DoctorConfig, DoctorRunOptions } from "../config.js";
 import {
@@ -54,6 +53,7 @@ import { sha256 } from "./utils.js";
 import { owningWorkspacePackage } from "./workspace-packages.js";
 import { doctorInternalDiagnostics } from "../internal-diagnostic-handles.js";
 import { projectWorkspacePackages } from "./applicability.js";
+import { createGlobMatcher } from "./project-files.js";
 import { projectRootPaths } from "./root-paths.js";
 import {
   collectRuleReplacements,
@@ -141,6 +141,8 @@ export interface ScanSession {
   overrideOnlyRules: ReadonlySet<string>;
   fileOwners: Map<string, string>;
   overrideMatches: Map<string, ResolvedRuleOverride[]>;
+  /** The compiled `files` globs of each entry in `ruleOverrides`, set on first use. */
+  overrideMatchers?: Array<Array<(path: string) => boolean>>;
   timings: Record<string, number>;
   phases: Record<string, number>;
   ruleTimings: Map<string, RuleTiming>;
@@ -454,7 +456,9 @@ function mergeDoctorConfig(defaults: DoctorConfig, config: DoctorConfig = {}): D
 }
 
 export function resolveProjectDoctorConfig(
-  project: ProjectInfo,
+  project: Pick<ProjectInfo, "framework"> & {
+    nuxt?: Pick<NonNullable<ProjectInfo["nuxt"]>, "doctorConfig">;
+  },
   config?: DoctorConfig,
 ): DoctorConfig {
   const defaults =
@@ -655,8 +659,11 @@ function matchingOverrides(session: ScanSession, file: string): ResolvedRuleOver
   let matched = session.overrideMatches.get(file);
   if (!matched) {
     const path = relative(session.root, resolve(session.root, file));
-    matched = session.ruleOverrides.filter((override) =>
-      override.files.some((pattern) => matchesGlob(path, pattern)),
+    const matchers = (session.overrideMatchers ??= session.ruleOverrides.map((override) =>
+      override.files.map((pattern) => createGlobMatcher(pattern)),
+    ));
+    matched = session.ruleOverrides.filter((_, index) =>
+      matchers[index].some((matches) => matches(path)),
     );
     session.overrideMatches.set(file, matched);
   }

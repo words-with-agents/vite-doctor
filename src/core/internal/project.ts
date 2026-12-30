@@ -17,7 +17,7 @@ import type {
 import {
   addConsumerSsrEvidence,
   detectWorkspacePackages,
-  nuxtInventoryOwner,
+  nuxtOwnerRoot,
   owningWorkspacePackage,
   runtimeGraphPackage,
   workspaceFramework,
@@ -81,25 +81,20 @@ export async function detectProject(
   const vueVersion = deps.vue ?? ">=3.5";
   const workspacePackages = await detectWorkspacePackages(root);
   const framework = requested === "auto" ? workspaceFramework(workspacePackages) : requested;
-  const detectedOwner = nuxtInventoryOwner(workspacePackages);
   const graphPackage = runtimeGraphPackage(workspacePackages, framework);
-  // An explicit Nuxt run with several nested Nuxt apps treats the workspace root as the owner.
-  const nuxtOwnerRoot =
-    framework !== "nuxt"
-      ? undefined
-      : (detectedOwner?.root ?? (requested === "nuxt" ? "." : undefined));
+  const ownerRoot = nuxtOwnerRoot(workspacePackages, framework, requested);
   const ssr = framework === "nuxt" || workspacePackages.some((item) => item.serverRender);
   const isMonorepo =
     workspacePackages.length > 1 ||
     existsSync(join(root, "pnpm-workspace.yaml")) ||
     existsSync(join(root, "turbo.json"));
   const owner =
-    nuxtOwnerRoot === undefined
+    ownerRoot === undefined
       ? undefined
       : await detectNuxtInventory(
           root,
-          nuxtOwnerRoot,
-          workspacePackages.find((item) => item.root === nuxtOwnerRoot)?.packages ?? deps,
+          ownerRoot,
+          workspacePackages.find((item) => item.root === ownerRoot)?.packages ?? deps,
           nuxtVersion,
           runtimeTarget,
         );
@@ -130,7 +125,7 @@ export async function detectProject(
     framework === "nuxt"
       ? await Promise.all(
           workspacePackages
-            .filter((item) => item.framework === "nuxt" && item.root !== nuxtOwnerRoot)
+            .filter((item) => item.framework === "nuxt" && item.root !== ownerRoot)
             .map((item) =>
               detectNuxtInventory(root, item.root, item.packages, nuxtVersion, runtimeTarget),
             ),

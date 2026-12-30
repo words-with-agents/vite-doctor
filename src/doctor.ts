@@ -3,7 +3,6 @@ import {
   cacheStatus,
   cleanCache,
   type CacheStatus,
-  detectProject,
   runDoctor,
   type Diagnostic,
   type DoctorConfig,
@@ -31,10 +30,12 @@ import {
   projectWorkspacePackages,
 } from "./core/internal/applicability.js";
 import { registerBuiltinFileRules } from "./core/internal/file-rule-shards.js";
+import { projectRootPaths } from "./core/internal/root-paths.js";
 import { isRecord, readJson } from "./core/internal/utils.js";
 import {
   declaredWorkspacePackages,
   nuxtInventoryOwner,
+  nuxtOwnerRoot,
   packageFrameworks,
   workspaceFramework,
 } from "./core/internal/workspace-packages.js";
@@ -472,8 +473,7 @@ export async function cleanViteDoctorCache(
   config?: DoctorConfig,
   requestedFramework?: DoctorFramework,
 ): Promise<void> {
-  const project = await detectProject(root, requestedFramework ?? "auto");
-  cleanCache(root, resolveProjectDoctorConfig(project, config));
+  cleanCache(root, await resolveCacheConfig(root, config, requestedFramework));
 }
 
 export async function viteDoctorCacheStatus(
@@ -481,8 +481,24 @@ export async function viteDoctorCacheStatus(
   config?: DoctorConfig,
   requestedFramework?: DoctorFramework,
 ): Promise<CacheStatus> {
-  const project = await detectProject(root, requestedFramework ?? "auto");
-  return cacheStatus(root, resolveProjectDoctorConfig(project, config));
+  return cacheStatus(root, await resolveCacheConfig(root, config, requestedFramework));
+}
+
+/** The config a Doctor Run resolves, without detecting the rest of the project. */
+async function resolveCacheConfig(
+  directory: string,
+  config?: DoctorConfig,
+  requestedFramework?: DoctorFramework,
+): Promise<DoctorConfig> {
+  const { root } = projectRootPaths(directory);
+  const packages = await declaredWorkspacePackages(root);
+  const framework = requestedFramework ?? workspaceFramework(packages);
+  const ownerRoot = nuxtOwnerRoot(packages, framework, requestedFramework);
+  const manifest =
+    ownerRoot === undefined
+      ? null
+      : readJson<NuxtDoctorManifest>(join(root, ownerRoot, ".nuxt/doctor.manifest.json"));
+  return resolveProjectDoctorConfig({ framework, nuxt: manifest ?? undefined }, config);
 }
 
 export function shouldFailDoctorRun(result: DoctorRunResult, maxWarnings?: number) {
