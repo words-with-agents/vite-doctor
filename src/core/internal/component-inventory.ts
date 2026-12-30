@@ -146,6 +146,8 @@ interface UsageContext {
   session: ScanSession;
   fact: FileFacts;
   node: ComponentNode;
+  /** Position of the first import for each local name. */
+  importOrder: ReadonlyMap<string, number>;
   nuxt: NuxtProjectInfo | undefined;
   registry: NuxtProjectInfo["components"] | undefined;
   /** Whether Nuxt's component transform skips this file; `undefined` without a Nuxt exclusion list. */
@@ -173,10 +175,14 @@ function usageContext(
         ({ renderTag, defaultSlot }) => defaultSlot && NUXT_CLIENT_ONLY_TAG.test(renderTag),
       ),
   );
+  const importOrder = new Map<string, number>();
+  for (const [order, { local }] of node.facts.imports.entries())
+    if (!importOrder.has(local)) importOrder.set(local, order);
   return {
     session,
     fact,
     node,
+    importOrder,
     nuxt,
     registry: nuxt?.components,
     excludedFromComponentTransform,
@@ -194,9 +200,18 @@ function usageContext(
   };
 }
 
-function findBinding({ node }: UsageContext, tag: string): ComponentImport | undefined {
-  const candidates = tagCandidates(tag);
-  return node.facts.imports.find((item) => candidates.includes(item.local));
+/** The earliest import that has one of `names` as its local name. */
+function firstImport(
+  { node, importOrder }: UsageContext,
+  names: readonly string[],
+): ComponentImport | undefined {
+  let first = Infinity;
+  for (const name of names) first = Math.min(first, importOrder.get(name) ?? Infinity);
+  return node.facts.imports[first];
+}
+
+function findBinding(usage: UsageContext, tag: string): ComponentImport | undefined {
+  return firstImport(usage, tagCandidates(tag));
 }
 
 /** Whether a wrapper makes its default slot client-only, or leaves its server render unknown. */
@@ -252,7 +267,7 @@ function linkDynamicRenders(
   for (const render of node.facts.dynamicRenders) {
     const slot = slotEvidence(usage, render.wrappers);
     if (!slot.clientOnlySlot && render.binding) ssrDynamicBindings.add(render.binding);
-    const binding = node.facts.imports.find((item) => item.local === render.binding);
+    const binding = firstImport(usage, render.binding ? [render.binding] : []);
     const entry =
       binding?.source === "#components"
         ? (registry?.get(binding.imported) ??

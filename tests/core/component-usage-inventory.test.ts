@@ -65,6 +65,28 @@ import App from './App.vue'
 createApp(App).mount('#app')`,
 };
 
+test.each([
+  ["userCard", "UserCard"],
+  ["UserCard", "userCard"],
+])("a tag that matches imports %s and %s renders the first one", async (first, second) => {
+  const { rule, graph } = captureComponentUsage();
+  const result = await runProjectFixture({
+    files: {
+      "src/App.vue": `<script setup>
+import ${first} from './First.vue'
+import ${second} from './Second.vue'
+</script>
+<template><user-card /></template>`,
+      "src/First.vue": "<template><p>first</p></template>",
+      "src/Second.vue": "<template><p>second</p></template>",
+    },
+    rules: [rule],
+  });
+  expect(relative(graph(), result.root)["src/App.vue"]!.renders).toEqual([
+    { tag: "user-card", target: "src/First.vue", resolvedBy: "import" },
+  ]);
+});
+
 test("component usage graph resolves script setup imports and records what each usage passes", async () => {
   const { rule, graph } = captureComponentUsage();
   const result = await runProjectFixture({ files: inventoryFiles, rules: [rule] });
