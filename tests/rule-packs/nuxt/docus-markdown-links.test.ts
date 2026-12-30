@@ -163,6 +163,37 @@ test("matches Nuxt's empty parameter regex in resolved paths and aliases", async
   ).toEqual(["/team/42/typo"]);
 });
 
+test("matches static page paths the way Vue Router does", async () => {
+  const result = await runNuxtManifestRuleFixture(noBrokenInternalToLink, {
+    ".nuxt/doctor.manifest.json": JSON.stringify({
+      generatedAt: "2100-01-01T00:00:00.000Z",
+      routes: [
+        { path: "/Pricing" },
+        { path: "/café" },
+        { path: "/straße" },
+        { path: "/kelvin" },
+        { path: "/a.b" },
+        { path: "/team/:id" },
+      ],
+    }),
+    "content/index.md": [
+      "/pricing/",
+      "/PRICING?plan=pro#faq",
+      "/CAFÉ",
+      "/TEAM/42",
+      "/pricing/typo",
+      "/strasse",
+      "/\u212Aelvin",
+      "/axb",
+    ]
+      .map((link) => `[link](${link})`)
+      .join("\n"),
+  });
+  expect(
+    result.diagnostics.map((diagnostic) => diagnostic.message.match(/"([^"]+)"/)?.[1]),
+  ).toEqual(["/pricing/typo", "/strasse", "/\u212Aelvin", "/axb"]);
+});
+
 test("preserves query and fragment in the suggestion for a titled link", async () => {
   const markdown = "See [strats](/guide/speedrun-strats.html?lang=en#setup 'Later') for details.";
   const result = await project.run({
