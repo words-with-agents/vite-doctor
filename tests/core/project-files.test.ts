@@ -1,11 +1,13 @@
 import { globSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { glob, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { matchesGlob } from "node:path";
 import { dirname, join, resolve } from "pathe";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import type { ProjectInfo } from "../../src/core/primitives.ts";
 import { detectProject } from "../../src/core/internal/project.ts";
 import {
+  createGlobMatcher,
   globProjectTree,
   ProjectFileWalk,
   selectProjectFiles,
@@ -558,6 +560,66 @@ test.skipIf(process.platform === "win32")(
     });
   },
 );
+
+test("a glob matcher answers like path.matchesGlob", () => {
+  const paths = [
+    "packages/p1/src/a.ts",
+    "packages/p10/src/a.ts",
+    "Packages/P1/src/A.ts",
+    "packages/p1/.hidden/a.ts",
+    "packages/[id]/a.ts",
+    "packages/{a}/a.ts",
+    "packages/!p1/a.ts",
+    "packages/ΟΔΟΣ/a.ts",
+    "#p1/a.ts",
+    "../packages/p1/a.ts",
+    "packages",
+    "",
+  ];
+  const patterns = [
+    "packages/p1/**",
+    "packages/p1",
+    "PACKAGES/p1/**",
+    "./packages/p1/**",
+    "packages/p10/../p1/**",
+    "../packages/**",
+    "packages/{p1,p10}/**",
+    "packages/p{1..10}/**",
+    "packages/{a}/**",
+    "packages/[id]/**",
+    "packages/\\[id\\]/**",
+    "packages\\p1\\**",
+    "packages/@(p1|p2)/**",
+    "packages/!(p1)/**",
+    "!packages/p1/**",
+    "packages/!p1/**",
+    "packages/*Σ/**",
+    "#p1/**",
+    "packages/p?/**/*.ts",
+    "packages//p1/**",
+    "**",
+  ];
+  for (const pattern of patterns) {
+    const matches = createGlobMatcher(pattern);
+    expect(paths.filter(matches), pattern).toEqual(
+      paths.filter((path) => matchesGlob(path, pattern)),
+    );
+  }
+});
+
+test("a glob matcher on a case-insensitive platform keeps names that lowercase by context", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  vi.resetModules();
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+  try {
+    const files = await import("../../src/core/internal/project-files.ts");
+    expect(files.CASE_INSENSITIVE).toBe(true);
+    expect(files.createGlobMatcher("packages/*Σ/**")("packages/ΟΔΟΣ/a.ts")).toBe(true);
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    vi.resetModules();
+  }
+});
 
 function project(root: string, modules: string[] = []): ProjectInfo {
   return {
