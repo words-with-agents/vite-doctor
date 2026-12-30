@@ -9,7 +9,7 @@ import type { ProjectInfo } from "../primitives.js";
 // detection, so the walk never needs to read them.
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", "coverage", "generated"]);
 const SKIPPED_DIRECTORY_EXCLUDES = [...SKIPPED_DIRECTORIES].map((name) => `**/${name}/**`);
-const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
+export const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "win32";
 const MAX_BRACE_EXPANSIONS = 256;
 
 export interface ProjectEntry {
@@ -29,8 +29,15 @@ export class ProjectFileWalk {
   readonly #entries: ProjectEntry[] = [];
   readonly #pending: string[] = [""];
 
-  constructor(root: string) {
+  readonly #skips: (path: string, name: string) => boolean;
+
+  /** `skips` names the directories that are listed but never read. */
+  constructor(
+    root: string,
+    skips: (path: string, name: string) => boolean = (_, name) => SKIPPED_DIRECTORIES.has(name),
+  ) {
     this.root = resolve(root);
+    this.#skips = skips;
   }
 
   *entries(): Generator<ProjectEntry> {
@@ -71,7 +78,7 @@ export class ProjectFileWalk {
       const path = directory ? `${directory}/${name}` : name;
       if (dirent.isDirectory()) {
         this.#entries.push({ path, name, kind: "directory" });
-        if (!SKIPPED_DIRECTORIES.has(name)) this.#pending.push(path);
+        if (!this.#skips(path, name)) this.#pending.push(path);
       } else if (dirent.isFile()) {
         this.#entries.push({ path, name, kind: "file" });
       } else if (dirent.isSymbolicLink()) {
