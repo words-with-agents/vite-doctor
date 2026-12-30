@@ -130,8 +130,8 @@ function objectKeys(value: unknown): string[] {
 
 interface PackageEntryResolver {
   exists(path: string): boolean;
-  inventoryPaths: readonly string[];
   inventoriedFiles(): Set<string>;
+  inventoriedFilesIn(path: string): readonly string[];
   sourceCandidates(packageRoot: string, entry: string): string[];
 }
 
@@ -143,6 +143,7 @@ function createPackageEntryResolver(
   fs: RuleFileSystem,
 ): PackageEntryResolver {
   let inventoriedFiles: Set<string> | undefined;
+  let filesByDirectory: Map<string, string[]> | undefined;
   const directories = new Map<string, boolean>();
   const byEntry = new Map<string, string[]>();
   const byTarget = new Map<string, string[]>();
@@ -175,12 +176,15 @@ function createPackageEntryResolver(
     }
     return files;
   };
+  const inventory = () =>
+    (inventoriedFiles ??= new Set(inventoryPaths.map((file) => resolve(file))));
   return {
     exists: (path) => fs.exists(path),
-    inventoryPaths,
-    inventoriedFiles() {
-      inventoriedFiles ??= new Set(inventoryPaths.map((file) => resolve(file)));
-      return inventoriedFiles;
+    inventoriedFiles: inventory,
+    inventoriedFilesIn(path) {
+      if (inventory().has(path)) return [path];
+      filesByDirectory ??= groupByAncestor(inventory());
+      return filesByDirectory.get(path) ?? [];
     },
     sourceCandidates(packageRoot, entry) {
       if (!entry || entry.startsWith("#")) return [];
@@ -205,6 +209,25 @@ function createPackageEntryResolver(
   };
 }
 
+/** Lists the files at any depth below each directory, in their original order. */
+function groupByAncestor(files: Iterable<string>): Map<string, string[]> {
+  const byDirectory = new Map<string, string[]>();
+  const ancestorLists = new Map<string, string[][]>();
+  const listsFor = (directory: string): string[][] => {
+    let lists = ancestorLists.get(directory);
+    if (!lists) {
+      const own: string[] = [];
+      const parent = dirname(directory);
+      lists = parent === directory ? [own] : [own, ...listsFor(parent)];
+      byDirectory.set(directory, own);
+      ancestorLists.set(directory, lists);
+    }
+    return lists;
+  };
+  for (const file of files) for (const list of listsFor(dirname(file))) list.push(file);
+  return byDirectory;
+}
+
 function packageEntryCandidates(
   root: string,
   packageRoot: string,
@@ -227,8 +250,7 @@ function packageEntryCandidates(
     const binRoot = resolve(packageRoot, directories.bin);
     if (isPathInside(packageRoot, binRoot)) {
       const inventoriedFiles = entries.inventoriedFiles();
-      for (const file of entries.inventoryPaths) {
-        if (!isPathInside(binRoot, file)) continue;
+      for (const file of entries.inventoriedFilesIn(binRoot)) {
         const path = relative(packageRoot, file);
         for (const candidate of entries.sourceCandidates(packageRoot, path)) {
           if (inventoriedFiles.has(candidate)) candidates.add(candidate);

@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.ts";
 
@@ -79,6 +79,41 @@ test.each([false, true])(
     }
   },
 );
+
+test("resolves each workspace package's own executable directory or file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "doctor-bin-packages-"));
+  const packages = { directory: "./commands/", file: "commands/first.js", parent: "../directory" };
+  try {
+    await writeFile(join(root, "package.json"), '{"private":true}');
+    for (const [name, bin] of Object.entries(packages)) {
+      const packageRoot = join(root, "packages", name);
+      await mkdir(join(packageRoot, "commands"), { recursive: true });
+      await mkdir(join(packageRoot, "commands-extra"));
+      await writeFile(
+        join(packageRoot, "package.json"),
+        JSON.stringify({ name, directories: { bin } }),
+      );
+      for (const file of ["commands/first.js", "commands/second.js", "commands-extra/unused.js"])
+        await writeFile(join(packageRoot, file), `console.log("${name}/${file}");\n`);
+    }
+    const result = await runViteDoctor({ root, analyses: "dead-code", cache: false });
+    expect(
+      result.diagnostics
+        .filter((item) => item.ruleId === "workspace/dead-code/unused-file")
+        .map((item) => relative(join(root, "packages"), item.file))
+        .sort(),
+    ).toEqual([
+      "directory/commands-extra/unused.js",
+      "file/commands-extra/unused.js",
+      "file/commands/second.js",
+      "parent/commands-extra/unused.js",
+      "parent/commands/first.js",
+      "parent/commands/second.js",
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("does not turn a sibling outside directories.bin path into a workspace root", async () => {
   const root = await mkdtemp(join(tmpdir(), "doctor-bin-boundary-"));
