@@ -1,13 +1,14 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { glob } from "node:fs/promises";
 import { matchesGlob } from "node:path";
 import { Visitor } from "oxc-parser";
-import { basename, dirname, join, relative, resolve } from "pathe";
+import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import { escapePath, globSync as globFiles } from "tinyglobby";
 import { memberName } from "../ast.js";
 import type { DoctorFramework, ProjectInfo, WorkspacePackage } from "../primitives.js";
 import { isInsideOrSame } from "../project-paths.js";
 import { detectPackageModule } from "./nuxt-module-inventory.js";
+import { CASE_INSENSITIVE, ProjectFileWalk } from "./project-files.js";
 import { declaredRuntimes } from "./runtime-packages.js";
 import { analyzeScript, scopeDialect } from "./script-scope.js";
 import { isRecord, isStringRecord } from "./utils.js";
@@ -244,7 +245,8 @@ function shipsVue(manifest: PackageManifest | null): boolean {
   ).some((key) => Boolean(manifest?.[key]?.vue));
 }
 
-const APP_SOURCES = "**/*.{ts,mts,cts,js,mjs,cjs,tsx,jsx}";
+const APP_SOURCE = new RegExp(String.raw`\.(?:[cm]?[jt]s|[jt]sx)$`, CASE_INSENSITIVE ? "i" : "");
+const TEST_SOURCE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const VUE_RENDER_MODULES = new Set(["vue/server-renderer", "@vue/server-renderer"]);
 const VUE_RENDER_CALLS = new Set([
   "renderToString",
@@ -309,6 +311,25 @@ function appSources(
   return sources;
 }
 
+/** One directory walk: a glob would match every entry once per extension. */
+function* appSourceFiles(directory: string, nested: ReadonlySet<string>): Generator<string> {
+  const isSource = (name: string) => APP_SOURCE.test(name) && !TEST_SOURCE.test(name);
+  const isNested = (path: string) => nested.has(resolve(directory, path));
+  const walk = new ProjectFileWalk(
+    directory,
+    (path, name) => NON_APP_DIRECTORIES.has(name) || TEST_SOURCE.test(name) || isNested(path),
+  );
+  for (const { path, name, kind } of walk.entries()) {
+    if (!isSource(name)) continue;
+    if (kind === "file") yield path;
+    // `fs.glob` steps one level into a symlinked directory named like a source file, for files
+    // with that same extension.
+    if (kind === "symlinked-directory" && !isNested(path))
+      for (const child of walk.children(path))
+        if (isSource(child) && extname(child) === extname(name)) yield `${path}/${child}`;
+  }
+}
+
 function scanAppSources(
   root: string,
   packageRoot: string,
@@ -319,13 +340,7 @@ function scanAppSources(
   const nested = nestedPackageDirectories(root, packageRoot, packages);
   const sites = siteDirectories(directory, nested, manifest);
   let mounts = false;
-  for (const file of globSync(APP_SOURCES, {
-    cwd: directory,
-    exclude: (entry) =>
-      NON_APP_DIRECTORIES.has(basename(String(entry))) ||
-      nested.has(resolve(directory, String(entry))) ||
-      /\.(test|spec)\.[cm]?[jt]sx?$/.test(String(entry)),
-  })) {
+  for (const file of appSourceFiles(directory, nested)) {
     const absolute = join(directory, file);
     let text: string;
     try {
