@@ -68,6 +68,9 @@ export const noAssertionlessTest = createRule({
         const analysis = testAnalysis(ctx);
         if (!analysis?.cases.length || assertsInHooks(analysis.scope.ast.body, analysis)) return;
         const covered = new Map<FunctionNode, boolean>();
+        let callbacks: Set<Node> | undefined;
+        const isTestCallback = (node: Node) =>
+          (callbacks ??= new Set(analysis.cases.map((item) => item.fn))).has(node);
         for (const { call, fn, disabled } of analysis.cases) {
           if (disabled || !fn.body || coveredBySuite(call, analysis, covered)) continue;
           if (
@@ -76,7 +79,7 @@ export const noAssertionlessTest = createRule({
             mayAssert(fn.body, analysis, "test")
           )
             continue;
-          if (assertsElsewhere(ctx, fn.body, fn, analysis)) continue;
+          if (assertsElsewhere(ctx, fn.body, fn, analysis, isTestCallback)) continue;
           report(
             ctx,
             call,
@@ -144,6 +147,7 @@ function assertsElsewhere(
   body: Node,
   fn: FunctionNode,
   analysis: TestAnalysis,
+  isTestCallback: (node: Node) => boolean,
 ): boolean {
   const [from, to] = fn.range ?? [0, 0];
   if (
@@ -157,7 +161,7 @@ function assertsElsewhere(
     node;
     node = analysis.parents.get(node)
   )
-    if (analysis.cases.some((item) => item.fn === node)) return true;
+    if (isFunctionNode(node) && isTestCallback(node)) return true;
   let found = false;
   const outside = (target: Node) => {
     let root = unwrapExpression(target, TYPE_PARENS_CHAIN);
