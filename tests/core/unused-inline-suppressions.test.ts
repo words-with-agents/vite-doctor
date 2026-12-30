@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { defineDoctorExtension, defineRulePack, runDoctor } from "../../src/core/index.ts";
+import {
+  allDiagnostics,
+  defineDoctorExtension,
+  defineRulePack,
+  runDoctor,
+} from "../../src/core/index.ts";
 import type { Diagnostic, DoctorRule } from "../../src/core/index.ts";
 import type { ProjectFixtureOptions } from "../../src/core/testkit.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
@@ -265,6 +270,52 @@ test("a directive above the wrong line says where its Rule still reports", async
   const [report] = inline(result.diagnostics);
   expect(report).toMatchObject({ code: "DOC0036", range: { line: 1 } });
   expect(report!.why).toContain("still reports VITE0009 on line 3");
+});
+
+test("a wrong-line hint reaches five lines below the directive", async () => {
+  for (const [gap, hinted] of [
+    [3, true],
+    [4, false],
+  ] as const) {
+    const result = await runMain(
+      disableNextLine(`${secret} -- Server build.`) +
+        "\n".repeat(gap) +
+        "console.log(import.meta.env.VITE_SECRET);\n",
+      disableUntyped,
+    );
+    const [report] = inline(result.diagnostics);
+    expect(report!.why.includes(`on line ${gap + 3},`)).toBe(hinted);
+  }
+});
+
+test("a wrong-line hint names the first reported Diagnostic that no directive covers", async () => {
+  const reportsLines = (name: string, lines: number[]): DoctorRule => ({
+    ...noClientSecretPattern,
+    meta: { ...noClientSecretPattern.meta, id: `vite/${name}` },
+    create: (context) => ({
+      Program() {
+        for (const line of lines)
+          context.report(allDiagnostics.DOC9999({ why: `Line ${line}.`, fix: "Remove it." }), {
+            range: { start: line, end: line + 1, line, column: 1 },
+          });
+      },
+    }),
+  });
+  const result = await runMain(
+    [
+      "// doctor-disable-next-line vite/second,vite/first -- Stale.",
+      "const a = 1;",
+      "const b = 2;",
+      "const c = 3;",
+      "const d = 4;",
+      "const e = 5;",
+      "const f = 6; // doctor-disable vite/first -- Covers line 6 too.",
+      "",
+    ].join("\n"),
+    { rules: [reportsLines("first", [6, 5, 4]), reportsLines("second", [3])] },
+  );
+  const [report] = inline(result.diagnostics);
+  expect(report!.why).toContain("on line 5,");
 });
 
 test("a directive matched below the severity threshold is not reported", async () => {
