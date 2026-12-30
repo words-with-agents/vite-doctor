@@ -130,3 +130,14 @@ test("early returns in shared computed guards read each member once", async () =
   expect(reads).toHaveLength(17);
   expect(new Set(reads).size).toBe(reads.length);
 });
+
+test("logical guard fallback reuses false answers", async () => {
+  let reads = 0;
+  const source = "const shared = flags.enabled; if (shared && shared) probe();";
+  const emptyOnServer = () => {
+    reads++;
+    return false;
+  };
+  expect(await clientOnly(source, { emptyOnServer })).toEqual([false]);
+  expect(reads).toBe(1);
+});

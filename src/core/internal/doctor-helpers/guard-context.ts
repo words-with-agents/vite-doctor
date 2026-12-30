@@ -24,6 +24,7 @@ import {
   guardAvailabilityCheck,
   isEmptyOnServer,
   isProvenClientWrite,
+  newEvaluation,
   type ValueEvaluation,
 } from "./server-values.js";
 import { isClientOnlyCallback, isClientOnlyNuxtHookCallback } from "./nuxt-hooks.js";
@@ -242,13 +243,17 @@ function alwaysExits(statement: Node): boolean {
   return statement.type === "BlockStatement" && statement.body.some(alwaysExits);
 }
 
-function isClientGuardTest(node: MaybeNode, context: GuardContext): boolean {
+function isClientGuardTest(
+  node: MaybeNode,
+  context: GuardContext,
+  evaluation = newEvaluation(),
+): boolean {
   const test = unwrapExpression(node, TYPE_AND_PARENS);
-  if (isEmptyOnServer(test, context)) return true;
+  if (isEmptyOnServer(test, context, evaluation)) return true;
   if (context.provenClientFlag) return false;
   if (test?.type === "LogicalExpression") {
-    const left = isClientGuardTest(test.left, context);
-    const right = isClientGuardTest(test.right, context);
+    const left = isClientGuardTest(test.left, context, evaluation);
+    const right = isClientGuardTest(test.right, context, evaluation);
     return test.operator === "&&" ? left || right : test.operator === "||" && left && right;
   }
   const text = context.source.slice(test?.start ?? 0, test?.end ?? 0);

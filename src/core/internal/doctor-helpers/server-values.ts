@@ -47,7 +47,7 @@ export type ValueEvaluation = {
   cycles: number;
 };
 
-function newEvaluation(): ValueEvaluation {
+export function newEvaluation(): ValueEvaluation {
   return { path: new Set(), results: new Map(), cycles: 0 };
 }
 
