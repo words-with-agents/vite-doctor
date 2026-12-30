@@ -867,6 +867,18 @@ test("skips SVG artwork and keeps themable icons", async () => {
   ]);
 });
 
+// Rereading the whole drawing for each shape takes about 15 seconds here; reading it once, under one.
+test("skips a drawing with thousands of shapes without rereading it for each one", async () => {
+  const fills = ["#ff0000", "#00ff00", "#0000ff"];
+  const shapes = Array.from({ length: 6000 }, (_, i) => `<path fill="${fills[i % 3]}" />`);
+  const result = await runTailwindFixture(colorRules, {
+    "src/styles.css": theme,
+    "src/WorldMap.vue": `<template><svg>${shapes.join("")}</svg></template>`,
+    "src/Menu.vue": '<template><svg><path fill="#ff0000" /></svg></template>',
+  });
+  expect(sites(result.diagnostics).map((d) => d.file.split("/").pop())).toEqual(["Menu.vue"]);
+}, 8000);
+
 test("skips a border color on an element that sets no border width, and keeps every other border", async () => {
   const result = await runTailwindFixture(colorRules, {
     "src/styles.css": theme,

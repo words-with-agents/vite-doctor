@@ -4,7 +4,7 @@ import { isNode, isNodeOf, type NodeOf } from "../../../core/ast.js";
 import type { RuleContext } from "../../../core/index.js";
 import { lineColumnAt } from "../../../core/internal/line-index.js";
 import { TemplateNodeType, walkTemplate } from "../../../core/internal/template.js";
-import { namedColorHex, parseRgb, samePaint } from "./paint.js";
+import { namedColorHex, parseRgb, type Rgb, samePaint } from "./paint.js";
 import type { LintNode } from "./shadcn-lint.js";
 
 const svgPaint = /^(?:fill|stroke|color|stop-?color|flood-?color|lighting-?color)$/i;
@@ -29,8 +29,7 @@ export function attributeFix(
   const twins = rgb
     ? (evidence?.paints ?? []).filter((paint) => {
         if (offset >= paint.start && offset < paint.end) return false;
-        const other = parseRgb(paint.value);
-        return other && samePaint(rgb, other);
+        return paint.rgb && samePaint(rgb, paint.rgb);
       })
     : [];
   const lines = [
@@ -56,13 +55,15 @@ export function attributeFix(
   return `Replace ${attribute}="${value}" on this shape with ${variable}.${shared}${reason}`;
 }
 
-type SvgPaint = SourceSpan & { name: string; value: string };
+type SvgPaint = SourceSpan & { name: string; value: string; rgb: Rgb | undefined };
 export interface SvgPaintEvidence {
   paints: SvgPaint[];
   values: Set<string>;
   unknown: boolean;
-  twoColorMark: boolean;
-  wordmark: boolean;
+  /** Whether the paints alone show brand or illustration artwork. */
+  artwork: boolean;
+  /** Whether the paints are only black and white fills, as in a QR code. */
+  qrCodePaints: boolean;
 }
 const svgPaintCache = new WeakMap<object, SvgPaintEvidence>();
 const fillableSvgTag = /^(?:circle|ellipse|path|polygon|polyline|rect|text|textpath|tspan)$/i;
@@ -139,8 +140,8 @@ export function svgPaintsOf(
     paints: [],
     values: new Set(),
     unknown: false,
-    twoColorMark: false,
-    wordmark: false,
+    artwork: false,
+    qrCodePaints: false,
   };
   const wordmarkCandidate = isWideComponentRoot(svg);
   const wordmark = { localColor: false, letteringContours: 0 };
@@ -205,9 +206,10 @@ export function svgPaintsOf(
         if (value.toLowerCase() === "inherit") continue;
         if (name.toLowerCase() === "fill") fill = value;
         else addPaint(value);
-        if (!noPaint.test(value) && parseRgb(value)?.[3] !== 0) {
+        const rgb = parseRgb(value);
+        if (!noPaint.test(value) && rgb?.[3] !== 0) {
           const [start, end] = rangeOf(attr);
-          evidence.paints.push({ start, end, name: name.toLowerCase(), value });
+          evidence.paints.push({ start, end, name: name.toLowerCase(), value, rgb });
         }
       }
       if (fill && element && fillableSvgTag.test(element)) {
@@ -233,8 +235,11 @@ export function svgPaintsOf(
     }
   };
   visit(svg, "black", true);
-  evidence.wordmark = wordmarkCandidate && !wordmark.localColor && wordmark.letteringContours >= 4;
-  evidence.twoColorMark = mark.fixedFills && isTwoColorMark(svg, mark.shapes);
+  const isWordmark = wordmarkCandidate && !wordmark.localColor && wordmark.letteringContours >= 4;
+  evidence.artwork =
+    hasArtworkPaints(evidence.paints, isWordmark) ||
+    (mark.fixedFills && isTwoColorMark(svg, mark.shapes));
+  evidence.qrCodePaints = hasQrCodePaints(evidence.paints);
   svgPaintCache.set(svg, evidence);
   return evidence;
 }
@@ -295,8 +300,7 @@ const qrCodeFile = /(?:^|[-_./])[Qq][Rr][-_]?[Cc]ode(?=$|[-_./A-Z])|[a-z\d]QR[-_
 function hasQrCodePaints(paints: SvgPaint[]): boolean {
   let black = false;
   let white = false;
-  for (const { name, value } of paints) {
-    const rgb = parseRgb(value);
+  for (const { name, rgb } of paints) {
     if (name !== "fill" || !rgb || rgb[3] !== 1) return false;
     const [red, green, blue] = rgb;
     if (red === 0 && green === 0 && blue === 0) black = true;
@@ -304,6 +308,17 @@ function hasQrCodePaints(paints: SvgPaint[]): boolean {
     else return false;
   }
   return black && white;
+}
+
+function hasArtworkPaints(paints: SvgPaint[], isWordmark: boolean): boolean {
+  const colors = new Set<string>();
+  for (const { value, rgb } of paints) {
+    if (rgb) {
+      if (isWordmark) return true;
+      colors.add(rgb.slice(0, 3).map(Math.round).join());
+    } else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
+  }
+  return colors.size >= artworkColors;
 }
 
 function isTwoColorMark(svg: LintNode, shapes: { fill: string; path?: string }[]): boolean {
@@ -362,16 +377,7 @@ const youtubePlayTriangle =
  */
 export function isSvgArtwork(evidence: SvgPaintEvidence, relativePath: string): boolean {
   if (logoFile.test(relativePath.slice(relativePath.lastIndexOf("/") + 1))) return true;
-  if (qrCodeFile.test(relativePath) && hasQrCodePaints(evidence.paints)) return true;
-  const colors = new Set<string>();
-  for (const { value } of evidence.paints) {
-    const rgb = parseRgb(value);
-    if (rgb) {
-      if (evidence.wordmark) return true;
-      colors.add(rgb.slice(0, 3).map(Math.round).join());
-    } else if (value.toLowerCase() !== "currentcolor") colors.add(value.toLowerCase());
-  }
-  return colors.size >= artworkColors || evidence.twoColorMark;
+  return evidence.artwork || (evidence.qrCodePaints && qrCodeFile.test(relativePath));
 }
 
 export interface SourceSpan {
