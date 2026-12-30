@@ -354,6 +354,37 @@ test("counts configured kebab-case names", async () => {
   ).toHaveLength(1);
 });
 
+test("reports several contracts in declaration order with their own usages", async () => {
+  const limits = [{ max: 1, why: WHY, fix: FIX }];
+  const diagnostics = await limitDiagnostics(
+    {
+      "app/components/Guess.vue": `<template><i /></template>`,
+      "app/pages/index.vue": page(
+        `<u-badge /><AppButton variant="primary" /><LazyUButton /><UBadge /><u-button /><app-button variant="primary" /><PrefixGuess /><PrefixGuess /><UButton />`,
+      ),
+    },
+    {
+      contracts: {
+        UButton: { limits },
+        PrefixGuess: { limits },
+        "u-badge": { limits },
+        UCard: { limits },
+      },
+    },
+    NUXT_UI,
+  );
+  expect(
+    diagnostics.map(({ data, evidence }) => [
+      data?.component,
+      evidence?.slice(1).map(({ summary }) => /^<([\w-]+)>/.exec(summary)?.[1]),
+    ]),
+  ).toEqual([
+    ["AppButton", ["AppButton", "app-button"]],
+    ["UButton", ["LazyUButton", "u-button", "UButton"]],
+    ["UBadge", ["u-badge", "UBadge"]],
+  ]);
+});
+
 test("two unconditional slot outlets produce two inspectable instances", async () => {
   const result = await limitDiagnostics({
     "app/components/Twice.vue": `<template><div><slot />\n<slot /></div></template>`,

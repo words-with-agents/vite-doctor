@@ -13,6 +13,11 @@ import { declaredRuntimes } from "./runtime-packages.js";
 import { analyzeScript, scopeDialect } from "./script-scope.js";
 import { isRecord, isStringRecord } from "./utils.js";
 
+/** Plain segments only: no glob syntax, dot segment, or empty segment. */
+const LITERAL_PATH = /^[\w@-][\w@.-]*(?:\/[\w@-][\w@.-]*)*$/;
+
+const LITERAL_IGNORES_CASE = CASE_INSENSITIVE && matchesGlob("a", "A");
+
 const FRAMEWORK_PRECEDENCE: DoctorFramework[] = ["nuxt", "nitro", "vue", "vite"];
 
 interface PackageManifest {
@@ -45,9 +50,9 @@ export async function declaredWorkspacePackages(root: string): Promise<Workspace
   const patterns = await workspacePatterns(root, manifest);
   if (!patterns.length) return [rootPackage];
   const include = patterns.filter((pattern) => !pattern.startsWith("!"));
-  const exclude = patterns
-    .filter((pattern) => pattern.startsWith("!"))
-    .map((pattern) => pattern.slice(1));
+  const isExcluded = createPackageExclusion(
+    patterns.filter((pattern) => pattern.startsWith("!")).map((pattern) => pattern.slice(1)),
+  );
   const roots = new Set<string>();
   for await (const file of glob(
     include.map((pattern) => `${pattern.replace(/\/+$/, "")}/package.json`),
@@ -55,7 +60,7 @@ export async function declaredWorkspacePackages(root: string): Promise<Workspace
   )) {
     const packageRoot = dirname(relative(root, resolve(root, String(file))));
     if (packageRoot === "." || packageRoot.startsWith("..")) continue;
-    if (exclude.some((pattern) => matchesGlob(packageRoot, pattern))) continue;
+    if (isExcluded(packageRoot)) continue;
     roots.add(packageRoot);
   }
   return [
@@ -70,6 +75,27 @@ export async function declaredWorkspacePackages(root: string): Promise<Workspace
         ),
       ),
   ];
+}
+
+/**
+ * `path.matchesGlob` can evict compiled patterns from its cache. A pattern without glob syntax can only
+ * match its own path, so it is looked up instead of being tried against every package.
+ */
+function createPackageExclusion(patterns: string[]): (packageRoot: string) => boolean {
+  const pathKey = (path: string) => (LITERAL_IGNORES_CASE ? path.toLowerCase() : path);
+  const literals = new Map<string, string>();
+  const globs: string[] = [];
+  for (const pattern of patterns) {
+    if (LITERAL_PATH.test(pattern)) literals.set(pathKey(pattern), pattern);
+    else globs.push(pattern);
+  }
+  return (packageRoot) => {
+    const literal = literals.get(pathKey(packageRoot));
+    return (
+      (literal !== undefined && matchesGlob(packageRoot, literal)) ||
+      globs.some((pattern) => matchesGlob(packageRoot, pattern))
+    );
+  };
 }
 
 /**
@@ -132,6 +158,19 @@ export function nuxtInventoryOwner(
     nuxtPackages.find((item) => item.root === ".") ??
     (nuxtPackages.length === 1 ? nuxtPackages[0] : undefined)
   );
+}
+
+/**
+ * The package root that owns the run's `project.nuxt`. An explicit Nuxt run with several nested
+ * Nuxt apps treats the workspace root as the owner.
+ */
+export function nuxtOwnerRoot(
+  packages: readonly WorkspacePackage[],
+  framework: DoctorFramework,
+  requested: "auto" | DoctorFramework = "auto",
+): string | undefined {
+  if (framework !== "nuxt") return undefined;
+  return nuxtInventoryOwner(packages)?.root ?? (requested === "nuxt" ? "." : undefined);
 }
 
 /** The package whose `package.json` resolves the run framework's runtime graph. */

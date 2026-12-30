@@ -31,13 +31,13 @@ import {
   isClientLifecycleCallbackArgument,
   isFrameworkApiReference,
   isRateLimiterCall,
-  TIMER_CALLBACK_CALLEES,
 } from "./framework-calls.js";
 import {
   getDoctorParents,
   type GuardContext,
   isClientOnlyExecutionContext,
 } from "./guard-context.js";
+import { computedSetterInvocations } from "./server-values.js";
 import { isDeferredCallback } from "./watchers.js";
 
 const CLIENT_LIFECYCLE_OPTIONS = new Set(["beforeMount", "mounted", "beforeUnmount", "unmounted"]);
@@ -153,22 +153,12 @@ export function isOnlyCalledFromClientOnlyContext(
     if (call.type === "Identifier" && isDeferredCallback(call, context)) return true;
     if (isRemovedListener(call)) return true;
     if (isClientOnlyExecutionContext(call, context, chain)) return true;
-    const parent = parentOf(call);
-    if (parent?.type === "CallExpression") {
-      const callee = getCalleeName(parent);
-      if (
-        callee &&
-        TIMER_CALLBACK_CALLEES.has(callee) &&
-        isClientOnlyExecutionContext(parent, context, chain)
-      )
-        return true;
-    }
     const caller = getDoctorParents(call).find(isFunctionNode);
+    // The check above already followed every other caller, and doing it twice doubles per level.
+    if (!caller || !computedSetterInvocations(caller, context)) return false;
     const callerName = getFunctionLikeName(caller);
     return (
-      !!caller &&
-      !!callerName &&
-      isOnlyCalledFromClientOnlyContext(callerName, caller, root, context, chain)
+      !!callerName && isOnlyCalledFromClientOnlyContext(callerName, caller, root, context, chain)
     );
   });
 }
@@ -276,6 +266,9 @@ export function propertyKeyName(property: MaybeNode): string | null {
 /** `this.load` handed on as a value, such as `addEventListener('scroll', this.load)`. */
 function isThisMemberReference(node: Node, name: string): boolean {
   if (node.type !== "MemberExpression" || node.object.type !== "ThisExpression") return false;
+  const parent = parentOf(node);
+  if (parent?.type === "CallExpression" && parent.callee === node && getCalleeName(parent) === name)
+    return false;
   const key = unwrapExpression(node.property, TYPE_AND_PARENS);
   if (node.computed && key.type !== "Literal") return true;
   return getNodeName(key) === name;

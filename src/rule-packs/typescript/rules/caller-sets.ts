@@ -307,6 +307,38 @@ function createFacts(
   evidence: LocalEvidence,
   isModule: () => boolean,
 ): (value: Node) => ValueFacts {
+  const settled = new Map<Node, { result: ValueFacts; functions: Set<Node> }>();
+  let unsettled = 0;
+  /** The functions the current read uses as values. */
+  let functions = new Set<Node>();
+
+  /**
+   * Reads the facts of `key` once, unless they depend on the bindings already being read. That
+   * happens when the read meets one of them, or uses a function being called as a value: `f` is an
+   * owned value outside a call to `f`, but unknown inside it.
+   */
+  function once(key: Node, seen: Set<Node>, read: () => ValueFacts): ValueFacts {
+    const known = settled.get(key);
+    if (known?.functions.isDisjointFrom(seen)) {
+      for (const fn of known.functions) functions.add(fn);
+      return known.result;
+    }
+    const outer = functions;
+    const before = unsettled;
+    functions = new Set();
+    const result = read();
+    if (unsettled === before) settled.set(key, { result, functions });
+    for (const fn of functions) outer.add(fn);
+    functions = outer;
+    return result;
+  }
+
+  function alreadyReading(target: Binding, seen: Set<Node>): boolean {
+    if (!seen.has(target.node)) return false;
+    unsettled++;
+    return true;
+  }
+
   function facts(value: Node, seen = new Set<Node>()): ValueFacts {
     const node = expression(value, true);
     switch (node.type) {
@@ -353,10 +385,13 @@ function createFacts(
     if (call.optional || call.arguments.some((argument) => argument.type === "SpreadElement"))
       return UNKNOWN;
     const target = callee.type === "Identifier" ? evidence.binding(callee) : null;
-    if (!target || seen.has(target.node)) return UNKNOWN;
+    if (!target || alreadyReading(target, seen)) return UNKNOWN;
+    return once(target.node, seen, () => returnFacts(target, new Set(seen).add(target.node)));
+  }
+
+  function returnFacts(target: Binding, seen: Set<Node>): ValueFacts {
     const fn = localFunction(target);
     if (!fn || fn.async || fn.generator || !fn.body) return UNKNOWN;
-    seen = new Set(seen).add(target.node);
     const results: Node[] = [];
     if (fn.body.type !== "BlockStatement") results.push(fn.body);
     else {
@@ -388,20 +423,19 @@ function createFacts(
 
   function identifierFacts(reference: Identifier, seen: Set<Node>): ValueFacts {
     const target = evidence.binding(reference);
-    if (!target || target.kind === "ambiguous" || seen.has(target.node)) return UNKNOWN;
+    if (!target || target.kind === "ambiguous" || alreadyReading(target, seen)) return UNKNOWN;
     if (bindingWritten(evidence, target)) return UNKNOWN;
-    seen = new Set(seen).add(target.node);
-    if (target.kind === "parameter") {
-      return target.init
-        ? { ...UNKNOWN, notUndefined: facts(target.init, seen).notUndefined }
-        : UNKNOWN;
-    }
+    const { init } = target;
+    if (!init) return UNKNOWN;
+    const initFacts = () => once(init, seen, () => facts(init, new Set(seen).add(target.node)));
+    if (target.kind === "parameter") return { ...UNKNOWN, notUndefined: initFacts().notUndefined };
     // `const` and `let` throw before their initializer runs, so a read never sees `undefined`
     // there. `var` is hoisted and does.
-    if ((target.kind !== "const" && target.kind !== "let") || !target.init) return UNKNOWN;
+    if (target.kind !== "const" && target.kind !== "let") return UNKNOWN;
     if (canHaveUntrackedWrites(target.node, target.kind)) return UNKNOWN;
-    if (target.init.end > reference.start) return UNKNOWN;
-    return { ...facts(target.init, seen), truthy: false };
+    if (init.end > reference.start) return UNKNOWN;
+    if (isFunctionNode(expression(init, true))) functions.add(target.node);
+    return { ...initFacts(), truthy: false };
   }
 
   function withOrigin(value: Node): ValueFacts {

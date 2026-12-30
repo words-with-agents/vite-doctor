@@ -78,11 +78,16 @@ export const limitPerView = createRule({
         const findings = new Map<string, Finding>();
         for (const view of views) {
           const usages = viewUsages(resolved, view);
+          const byFile = Map.groupBy(usages, ({ target }) => target);
+          // A null target may be a project SFC, so its tag does not name a package component.
+          const byTag = Map.groupBy(usages, ({ target, usage }) =>
+            target === null ? null : pascalTag(usage.tag),
+          );
           for (const declared of limited) {
-            const matching = usages.filter(({ target, usage }) =>
-              rendersContract(target, usage, declared),
-            );
-            if (matching.length === 0) continue;
+            const matching = declared.file
+              ? byFile.get(declared.file)
+              : byTag.get(declared.component);
+            if (!matching) continue;
             for (const limit of declared.contract.limits) {
               const counted = matching.filter((rendered) =>
                 matchesWhen(graph, rendered, declared, limit),
@@ -117,16 +122,6 @@ function readOptions(options: unknown): Options {
       Object.entries(contracts).map(([name, contract]) => [pascalTag(name), contract]),
     ),
   };
-}
-
-function rendersContract(
-  target: string | null | undefined,
-  usage: ComponentUsageFact,
-  declared: DeclaredContract,
-): boolean {
-  if (declared.file) return target === declared.file;
-  if (target === null) return false;
-  return pascalTag(usage.tag) === declared.component;
 }
 
 /**

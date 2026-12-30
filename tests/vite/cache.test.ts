@@ -1,4 +1,4 @@
-import {
+import fs, {
   existsSync,
   lstatSync,
   mkdirSync,
@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
@@ -312,6 +313,51 @@ test("CLI cache clean rejects paths through a symlink outside the project", asyn
 
     expect(result).toBe(2);
     expect(existsSync(join(outsideCache, "entry.json"))).toBe(true);
+  });
+});
+
+test.each([
+  ["root Nuxt app", ["."], [], ".host-0"],
+  ["only nested Nuxt app", ["apps/a"], [], ".host-0"],
+  ["several nested Nuxt apps", ["apps/a", "apps/b"], [], ".nuxt/cache/doctor"],
+  [
+    "explicit Nuxt with several apps",
+    ["apps/a", "apps/b"],
+    ["--framework", "nuxt"],
+    ".nuxt/cache/doctor",
+  ],
+  ["explicit Vite", ["."], ["--framework", "vite"], ".vite-doctor/cache"],
+])("cache commands find the store without reading pages: %s", async (_, apps, flags, dir) => {
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ workspaces: ["apps/*"] }),
+  };
+  for (const [index, app] of apps.entries()) {
+    files[join(app, "package.json")] = JSON.stringify({
+      workspaces: ["apps/*"],
+      dependencies: { nuxt: "^4.0.0" },
+    });
+    files[join(app, "app/pages/index.vue")] = '<script setup lang="ts"></script>';
+    files[join(app, ".nuxt/doctor.manifest.json")] = JSON.stringify({
+      doctorConfig: { cache: { dir: `.host-${index}` } },
+    });
+  }
+  await withFixture(files, async (root) => {
+    const cache = join(root, dir);
+    mkdirSync(cache, { recursive: true });
+    const read = vi.spyOn(fs, "readFileSync");
+    const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    syncBuiltinESMExports();
+    try {
+      expect(await main(["cache", "status", "--format", "json", ...flags], root)).toBe(0);
+      expect(JSON.parse(String(write.mock.calls[0]![0])).path).toContain(dir);
+      expect(await main(["cache", "clean", ...flags], root)).toBe(0);
+      expect(read.mock.calls.filter(([file]) => String(file).endsWith(".vue"))).toEqual([]);
+    } finally {
+      write.mockRestore();
+      read.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(existsSync(cache)).toBe(false);
   });
 });
 
