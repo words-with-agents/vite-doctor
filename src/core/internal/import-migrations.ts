@@ -9,8 +9,11 @@ import { parseSfcFile, parseVueScriptsResult } from "./sfc.js";
 const WINDOW_COMMITS = 300;
 const MIN_FILES = 3;
 const MIN_COMMITS = 2;
-/** Generated files can quote thousands of strings each; past this, reading the files is cheaper. */
-const MAX_PAIR_CHECKS = 1_000_000;
+/**
+ * The most strings and pairs to weigh before reading every file instead. Real histories stay under
+ * 11,000; generated files can quote thousands of strings each.
+ */
+const MAX_FILTER_STEPS = 50_000;
 const SOURCE_PATHSPECS = [
   "*.ts",
   "*.tsx",
@@ -60,6 +63,7 @@ interface Commit {
 interface SwapCandidate {
   index: number;
   file: string;
+  change: FileChange;
   from: Set<string>;
   to: Set<string>;
 }
@@ -242,27 +246,37 @@ function groupBySpecifier(
 }
 
 /**
- * The candidates that can still decide a migration. A swap's modules are always quoted in the
- * patch, so a pair quoted in too few files or commits needs no historical file read. Candidates
- * that may swap a remaining pair back stay too.
+ * The changes that can still decide a migration, or undefined when finding them costs too much. A
+ * swap's modules are always quoted in the patch, so a pair quoted in too few files or commits needs
+ * no historical file read. Changes that may swap a remaining pair back stay too.
  */
-function decisiveCandidates(candidates: SwapCandidate[]): SwapCandidate[] {
-  const kept = new Set<SwapCandidate>();
-  let pairChecks = 0;
+function decisiveChanges(commits: Commit[]): Set<FileChange> | undefined {
+  const candidates: SwapCandidate[] = [];
+  let steps = 0;
+  for (const [index, { files }] of commits.entries())
+    for (const change of files) {
+      const from = quotedSpecifiers(change.removed);
+      const to = quotedSpecifiers(change.added);
+      if (!from.size || !to.size) continue;
+      steps += from.size + to.size;
+      if (steps > MAX_FILTER_STEPS) return undefined;
+      candidates.push({ index, file: change.file, change, from, to });
+    }
+  const kept = new Set<FileChange>();
   const addedIn = groupBySpecifier(candidates, "to");
   for (const [from, removers] of groupBySpecifier(candidates, "from")) {
     if (!meetsThresholds(removers)) continue;
     const adders = addedIn.get(from) ?? [];
-    if ([...removers, ...adders].every((candidate) => kept.has(candidate))) continue;
-    for (const { to } of removers) pairChecks += to.size;
-    if (pairChecks > MAX_PAIR_CHECKS) return candidates;
+    if ([...removers, ...adders].every(({ change }) => kept.has(change))) continue;
+    for (const { to } of removers) steps += to.size;
+    if (steps > MAX_FILTER_STEPS) return undefined;
     for (const [to, movers] of groupBySpecifier(removers, "to")) {
       if (to === from || !meetsThresholds(movers)) continue;
-      for (const candidate of movers) kept.add(candidate);
-      for (const candidate of adders) if (candidate.from.has(to)) kept.add(candidate);
+      for (const { change } of movers) kept.add(change);
+      for (const adder of adders) if (adder.from.has(to)) kept.add(adder.change);
     }
   }
-  return candidates.filter((candidate) => kept.has(candidate));
+  return kept;
 }
 
 /**
@@ -272,28 +286,29 @@ function decisiveCandidates(candidates: SwapCandidate[]): SwapCandidate[] {
  * gave `A` a new importer.
  */
 async function findMigrations(root: string, commits: Commit[]): Promise<ImportMigration[]> {
-  const candidates: SwapCandidate[] = [];
-  for (const [index, { files }] of commits.entries())
-    for (const { file, added, removed } of files) {
+  const decisive = decisiveChanges(commits);
+  const swaps = new Map<string, Swap[]>();
+  for (const [index, commit] of commits.entries()) {
+    const { sha } = commit;
+    for (const change of commit.files) {
+      if (decisive && !decisive.has(change)) continue;
+      const { file, added, removed } = change;
       const from = quotedSpecifiers(removed);
       const to = quotedSpecifiers(added);
-      if (from.size && to.size) candidates.push({ index, file, from, to });
+      if (!from.size || !to.size) continue;
+      const [before, after] = await Promise.all([
+        importsAt(root, `${sha}^`, file),
+        importsAt(root, sha, file),
+      ]);
+      if (!before || !after) continue;
+      for (const [a, aNames] of before)
+        for (const [b, bNames] of after) {
+          const names = [...aNames].filter((name) => bNames.has(name) && !before.get(b)?.has(name));
+          if (a === b || !names.length || !from.has(a) || !to.has(b) || after.has(a)) continue;
+          const key = `${a}\0${b}`;
+          swaps.set(key, [...(swaps.get(key) ?? []), { index, file, names }]);
+        }
     }
-  const swaps = new Map<string, Swap[]>();
-  for (const { index, file, from, to } of decisiveCandidates(candidates)) {
-    const { sha } = commits[index];
-    const [before, after] = await Promise.all([
-      importsAt(root, `${sha}^`, file),
-      importsAt(root, sha, file),
-    ]);
-    if (!before || !after) continue;
-    for (const [a, aNames] of before)
-      for (const [b, bNames] of after) {
-        const names = [...aNames].filter((name) => bNames.has(name) && !before.get(b)?.has(name));
-        if (a === b || !names.length || !from.has(a) || !to.has(b) || after.has(a)) continue;
-        const key = `${a}\0${b}`;
-        swaps.set(key, [...(swaps.get(key) ?? []), { index, file, names }]);
-      }
   }
   const migrations: ImportMigration[] = [];
   for (const [key, found] of swaps) {
