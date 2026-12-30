@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
+import * as doctor from "../../src/doctor.ts";
 
 const roots: string[] = [];
 
@@ -59,6 +60,22 @@ test.each([
     error: { kind: "config", code: "DOC0020", message: expect.stringContaining("Unknown Rule") },
   });
 });
+
+test.each(["json", "agent"])(
+  "%s reports a crash inside Doctor as a bug, not as a usage mistake",
+  async (format) => {
+    vi.spyOn(doctor, "runViteDoctor").mockRejectedValue(
+      new RangeError("Maximum call stack size exceeded"),
+    );
+    const output = await report(fixture(), format);
+    expect(output).toMatchObject({
+      status: "failed",
+      error: { kind: "internal", message: "Maximum call stack size exceeded" },
+      next: { action: "report-bug", guide: expect.stringContaining("/issues") },
+    });
+    expect(JSON.stringify(output)).not.toContain("--help");
+  },
+);
 
 test("accepts a registered Rule that is inactive for the current framework", async () => {
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
