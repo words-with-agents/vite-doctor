@@ -33,6 +33,20 @@ test("writes data given in pieces in order", () => {
   });
 });
 
+test("keeps the old file and no sibling when a later piece fails", () => {
+  withDirectory((dir) => {
+    const file = join(dir, "state.json");
+    writeFileSync(file, "old");
+    function* pieces() {
+      yield "half";
+      throw new Error("no second piece");
+    }
+    expect(() => writeFileAtomic(file, pieces())).toThrow("no second piece");
+    expect(readFileSync(file, "utf8")).toBe("old");
+    expect(readdirSync(dir)).toEqual(["state.json"]);
+  });
+});
+
 test.skipIf(process.platform === "win32")("sets the mode exactly, past the umask", () => {
   withDirectory((dir) => {
     const file = join(dir, "state.json");

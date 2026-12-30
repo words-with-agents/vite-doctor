@@ -15,8 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { buildNuxt, loadNuxt } from "nuxt/kit";
-import { join } from "pathe";
-import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { dirname, join } from "pathe";
+import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import nuxtDoctorModule from "../../src/rule-packs/nuxt/module.ts";
 
 const cli = fileURLToPath(new URL("../../dist/cli.mjs", import.meta.url));
@@ -213,6 +213,56 @@ test(
       expect(readFileSync(store, "utf8")).toBe(written);
     } finally {
       rmSync(importer, { force: true });
+    }
+  },
+  timeout,
+);
+
+test(
+  "prints the same report when it cannot or must not save the File Facts",
+  async () => {
+    const cache = join(root, ".nuxt/cache/doctor");
+    const path = "app/composables/useCart.ts";
+    rmSync(cache, { recursive: true, force: true });
+    const uncached = await inventory(path, "--format", "json", "--no-cache");
+    expect(existsSync(cache)).toBe(false);
+    // A file in the directory's place fails every write, also for root, which ignores modes.
+    mkdirSync(dirname(cache), { recursive: true });
+    writeFileSync(cache, "");
+    try {
+      expect(await inventory(path, "--format", "json")).toEqual(uncached);
+      expect(readFileSync(cache, "utf8")).toBe("");
+    } finally {
+      rmSync(cache, { force: true });
+    }
+    expect(await inventory(path, "--format", "json")).toEqual(uncached);
+    expect(uncached.status).toBe(0);
+  },
+  timeout,
+);
+
+test(
+  "prints the whole report before a save that is killed",
+  async () => {
+    const cache = join(root, ".nuxt/cache/doctor");
+    const path = "app/composables/useCart.ts";
+    const complete = await inventory(path, "--format", "json", "--no-cache");
+    rmSync(cache, { recursive: true, force: true });
+    const preload = `import fs from "node:fs";
+      import { syncBuiltinESMExports } from "node:module";
+      fs.fsyncSync = () => process.kill(process.pid, "SIGKILL");
+      syncBuiltinESMExports();`;
+    vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(preload)}`);
+    try {
+      const killed = await inventory(path, "--format", "json");
+      expect(killed.status).not.toBe(0);
+      expect(killed.stdout).toBe(complete.stdout);
+      expect(existsSync(join(cache, "store.json"))).toBe(false);
+      vi.unstubAllEnvs();
+      expect((await inventory(path, "--format", "json")).stdout).toBe(complete.stdout);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(cache, { recursive: true, force: true });
     }
   },
   timeout,
