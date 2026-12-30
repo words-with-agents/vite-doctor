@@ -10,6 +10,10 @@ import { camelize } from "../../../../core/internal/component-facts.js";
 const RULE_ID = "vue/component/max-props";
 const DEFAULT_MAX_PROPS = 12;
 
+// `defineEmits` declares no props, but its imported types can reveal that TypeScript is missing.
+// A backslash can spell a macro's name with a Unicode escape.
+const MAY_CALL_TYPED_MACRO = /define(?:Props|Model|Emits)|\\u/;
+
 const COMPONENT_WRAPPERS = new Set(["defineComponent", "defineNuxtComponent"]);
 
 // Babel's node types, derived from what compileScript hands back: @babel/types is not a direct dependency.
@@ -87,6 +91,7 @@ function scriptSetupPropSurface(
   descriptor: SFCDescriptor,
   setup: SFCScriptBlock,
 ): PropSurface | null {
+  if (!MAY_CALL_TYPED_MACRO.test(setup.content)) return null;
   let compiled: SFCScriptBlock;
   try {
     compiled = compileProjectScript(

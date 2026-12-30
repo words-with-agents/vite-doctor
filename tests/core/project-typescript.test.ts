@@ -152,4 +152,19 @@ describe("project TypeScript", () => {
       "vue/component/max-props",
     ]);
   });
+
+  test("an imported emit type without props still reports a missing typescript", async () => {
+    const root = project(
+      {
+        "package.json": JSON.stringify({ dependencies: { vue: "^3.5.0" } }),
+        "Comp.vue":
+          '<script setup lang="ts">\nimport type { Emits } from "emit-types"\ndefineEmits<Emits>()\n</script>\n<template><div /></template>',
+      },
+      { installTypeScript: false },
+    );
+    const result = await run(root, "vue", maxProps);
+    expect(result.project.evidenceGaps).toEqual([
+      expect.objectContaining({ source: "vite-doctor/typescript", files: ["Comp.vue"] }),
+    ]);
+  });
 });
