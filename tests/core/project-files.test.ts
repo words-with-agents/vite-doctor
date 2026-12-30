@@ -531,7 +531,24 @@ test.skipIf(process.platform === "win32")(
         }
       }
 
-      // These need `fs.glob`: unpruned directories, other pattern shapes, and symlinked folders.
+      // A directory the caller leaves out of `exclude` is searched like any other.
+      write(root, "generated/client.ts", "");
+      write(root, "src/dist/kept.ts", "");
+      write(root, "src/dist/node_modules/pkg/index.ts", "");
+      for (const names of [
+        ["node_modules"],
+        ["node_modules", "dist", "coverage"],
+        ["node_modules", ".nuxt", "generated"],
+      ]) {
+        const exclude = names.map((name) => `**/${name}/**`);
+        const expected = native(root, "**/*.ts", exclude);
+        expect(expected.includes(join(root, "generated/client.ts"))).toBe(
+          !names.includes("generated"),
+        );
+        expect(globProjectTree(root, "**/*.ts", exclude), names.join(" ")).toEqual(expected);
+      }
+
+      // These need `fs.glob`: unexcluded dependencies, other pattern shapes, and symlinked folders.
       expect(globProjectTree(root, "**/*.ts", [])).toBeUndefined();
       expect(globProjectTree(root, "src/**/*.ts", skipped)).toBeUndefined();
       expect(globProjectTree(root, "**/.*.ts", skipped)).toBeUndefined();
