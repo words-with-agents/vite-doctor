@@ -48,32 +48,38 @@ export const noUnusedDefine = createRule({
     return {
       async onWorkspaceEnd() {
         const configs = await readViteConfigFacts(ctx);
-        if (!configs.some((config) => config.define.length)) return;
-        const sources = Array.from(readProjectSources(ctx), (source) => ({
-          ...source,
-          references: defineReferences(source.file, source.text),
-        }));
-        for (const config of configs) {
-          for (const entry of config.define) {
-            if (DEPENDENCY_DEFINES.has(entry.key)) continue;
-            const used = sources.some(
-              (source) =>
-                source.file !== config.file &&
-                (source.references?.has(entry.key) ?? source.text.includes(entry.key)),
-            );
-            if (used) continue;
-            ctx.report(
-              diagnostics.VITE0007({
-                why: `Vite define constant "${entry.key}" is not referenced in any project source file. Doctor does not search dependencies or index.html.`,
-                fix: "Remove the define entry, or keep it and suppress this Diagnostic if a dependency reads it.",
-              }),
-              {
-                severity: ctx.severity,
-                file: config.file,
-                range: entry.range,
-              },
-            );
-          }
+        const unused = new Set(
+          configs.flatMap((config) =>
+            config.define
+              .filter((entry) => !DEPENDENCY_DEFINES.has(entry.key))
+              .map((entry) => ({ ...entry, file: config.file, root: entry.key.split(".")[0] })),
+          ),
+        );
+        if (!unused.size) return;
+        for (const { file, text } of readProjectSources(ctx)) {
+          // An identifier can also be spelled with `\u` escapes, so those files are always parsed.
+          const escaped = text.includes("\\u");
+          const candidates = [...unused].filter(
+            (entry) => entry.file !== file && (escaped || text.includes(entry.root)),
+          );
+          if (!candidates.length) continue;
+          const references = defineReferences(file, text);
+          for (const entry of candidates)
+            if (references?.has(entry.key) ?? text.includes(entry.key)) unused.delete(entry);
+          if (!unused.size) return;
+        }
+        for (const entry of unused) {
+          ctx.report(
+            diagnostics.VITE0007({
+              why: `Vite define constant "${entry.key}" is not referenced in any project source file. Doctor does not search dependencies or index.html.`,
+              fix: "Remove the define entry, or keep it and suppress this Diagnostic if a dependency reads it.",
+            }),
+            {
+              severity: ctx.severity,
+              file: entry.file,
+              range: entry.range,
+            },
+          );
         }
       },
     };

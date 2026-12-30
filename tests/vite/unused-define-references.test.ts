@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { transformWithOxc } from "vite";
 import { runProjectFixture } from "../../src/core/testkit.ts";
@@ -42,6 +43,9 @@ test.each([
   "export const current = __BUILD__ satisfies string",
   "export function render() { return __BUILD__ }",
   "export namespace Demo { export const current = __BUILD__ }",
+  "console.log(\\u005f_BUILD__)",
+  "console.log(__BUIL\\u{44}__)",
+  "console.log(__BUILD__",
   "declare const __BUILD__: string; console.log(__BUILD__)",
 ])("recognizes unbound runtime references: %s", async (source) => {
   expect((await diagnose(source)).diagnostics).toEqual([]);
@@ -50,6 +54,7 @@ test.each([
 test.each([
   ["console.log(SETTINGS.MODE)", false],
   ["console.log(SETTINGS['MODE'])", false],
+  ["console.log(SETTINGS['\\x4dODE'])", false],
   ["console.log((SETTINGS as any).MODE)", false],
   ["console.log(SETTINGS!.MODE)", false],
   ["console.log(SETTINGS.MODEExtra)", true],
@@ -131,5 +136,30 @@ export default defineConfig({
   ).toEqual([
     'VITE0006: Vite define global "__BUILD__" has no declare const in vite-env.d.ts or env.d.ts (project root or src/). Doctor does not read other declaration files.',
     'VITE0007: Vite define constant "__BUILD__" is not referenced in any project source file. Doctor does not search dependencies or index.html.',
+  ]);
+});
+
+test("reports each unused define once per entry, ignoring references in its own config", async () => {
+  const result = await runProjectFixture({
+    framework: "vite",
+    rules: [noUnusedDefine],
+    files: {
+      "vite.config.ts": `export default { define: { __LAST__: '1', __OWN__: '1', __USED__: '1', __LAST__: '2' } }
+console.log(__OWN__)`,
+      "vitest.config.ts": `export default { define: { __OWN__: '1', __FIRST__: '1' } }`,
+      "src/main.ts": "console.log(__USED__)",
+    },
+  });
+
+  expect(
+    result.diagnostics.map(({ file, why }) => [
+      basename(file ?? ""),
+      /"(\w+)"/.exec(why ?? "")?.[1],
+    ]),
+  ).toEqual([
+    ["vite.config.ts", "__LAST__"],
+    ["vite.config.ts", "__OWN__"],
+    ["vite.config.ts", "__LAST__"],
+    ["vitest.config.ts", "__FIRST__"],
   ]);
 });
