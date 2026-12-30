@@ -1,9 +1,10 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { extname, resolve } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { defu } from "defu";
+import { isRecord } from "./internal/utils.js";
 import type {
   DoctorExtends,
   DoctorExtensionInput,
@@ -152,11 +153,14 @@ function findConfigFile(options: LoadDoctorConfigOptions): string | undefined {
 
 async function readConfigFile(file: string): Promise<DoctorConfig | undefined> {
   const ext = extname(file);
-  if (ext === ".json") return JSON.parse(await readFile(file, "utf8"));
   const parser = dataParsers.get(ext);
-  if (parser) {
-    const parse = (await import("confbox"))[parser];
-    return parse<DoctorConfig>(await readFile(file, "utf8"));
+  if (ext === ".json" || parser) {
+    const source = await readFile(file, "utf8");
+    const value: unknown = parser ? (await import("confbox"))[parser](source) : JSON.parse(source);
+    if (!isRecord(value)) {
+      throw new Error(`${basename(file)} must contain ${parser ? "an object" : "a JSON object"}.`);
+    }
+    return value;
   }
   // CommonJS caches by resolved filename, ignoring the ESM query below.
   delete configRequire.cache[configRequire.resolve(file)];
