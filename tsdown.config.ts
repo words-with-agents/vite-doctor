@@ -86,6 +86,9 @@ export default defineConfig({
       "nuxt-doctor": "src/nuxt-cli.ts",
       "vite-doctor": "src/bin.ts",
     },
+    // The list follows the lockfile, so only the packed manifest carries it. A tracked copy went
+    // stale with every dependency update and every build then rewrote package.json.
+    inlinedDependencies: process.env.npm_lifecycle_event === "prepack",
   },
   minify: true,
   treeshake: {

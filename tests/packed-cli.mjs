@@ -35,11 +35,17 @@ const pnpmArgs = (args) => (packageManager ? [packageManager, ...args] : args);
 try {
   mkdirSync(packDirectory);
   mkdirSync(fixture);
-  execFileSync(pnpmCommand, pnpmArgs(["pack", "--pack-destination", packDirectory]), {
-    cwd: root,
-    env,
-    stdio: "pipe",
-  });
+  // Packing writes the bundled dependency list into package.json, which the repository does not track.
+  const manifest = readFileSync(join(root, "package.json"), "utf8");
+  try {
+    execFileSync(pnpmCommand, pnpmArgs(["pack", "--pack-destination", packDirectory]), {
+      cwd: root,
+      env,
+      stdio: "pipe",
+    });
+  } finally {
+    writeFileSync(join(root, "package.json"), manifest);
+  }
   const archive = readdirSync(packDirectory).find((file) => file.endsWith(".tgz"));
   if (!archive) throw new Error("pnpm pack did not produce a tarball.");
   const tarball = join(packDirectory, archive);
@@ -312,9 +318,10 @@ function verifyNpmBins(archive, findingArgs) {
     }
     assert.ok(bytes < 5_000_000, `npm install used ${bytes} bytes including the native parser`);
   }
-  const { version } = JSON.parse(
+  const { version, inlinedDependencies } = JSON.parse(
     readFileSync(join(consumer, "node_modules/vite-doctor/package.json"), "utf8"),
   );
+  assert.ok(inlinedDependencies?.cac, "the packed manifest lists the bundled dependencies");
   execFileSync(
     process.execPath,
     [
