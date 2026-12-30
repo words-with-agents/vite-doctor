@@ -575,6 +575,137 @@ function projectDiagnosticConfig(session: ScanSession, ruleId: string): Resolved
   return topLevelRuleConfig(session, ruleId);
 }
 
+interface RuleRunState {
+  readonly session: ScanSession;
+  readonly rule: DoctorRule;
+  readonly phase: Diagnostic["analysisPhase"];
+  readonly file: SourceFileHandle;
+  readonly frame: RuleInputFrame;
+  inventory?: RuleContext["inventory"];
+  readsInventory: boolean;
+}
+
+const runStateKey = Symbol("ruleRunState");
+
+interface WithRunState {
+  readonly [runStateKey]: RuleRunState;
+}
+
+// A run creates a context per Rule and file, and all contexts of a file are alive together. Getters
+// written in the object literal would add closures to each one and make V8 store it as a hash table,
+// so they are shared here. They stay own and enumerable because Rules copy contexts.
+const lazyContextProperties: PropertyDescriptorMap & ThisType<WithRunState> = {
+  sfc: {
+    enumerable: true,
+    get() {
+      return this[runStateKey].file.sfc;
+    },
+  },
+  fs: {
+    enumerable: true,
+    get() {
+      return this[runStateKey].frame.fs;
+    },
+  },
+  cache: {
+    enumerable: true,
+    get() {
+      return this[runStateKey].frame.cache;
+    },
+  },
+  inventory: {
+    enumerable: true,
+    get() {
+      const state = this[runStateKey];
+      return (state.inventory ??= createRuleInventory(state));
+    },
+  },
+};
+
+function createRuleContext(
+  values: WithRunState & Omit<RuleContext, "sfc" | "fs" | "cache" | "inventory">,
+): RuleContext {
+  const context: WithRunState & Partial<RuleContext> = values;
+  // `defineProperties` adds the four omitted properties, which its type cannot express.
+  return Object.defineProperties(context, lazyContextProperties) as RuleContext;
+}
+
+function createRuleInventory(state: RuleRunState): RuleContext["inventory"] {
+  const { session, rule, phase } = state;
+  return {
+    async sourcePaths(kind) {
+      if (
+        phase === "file" &&
+        (kind !== "html" || !rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none")
+      )
+        throw new Error(
+          `Rule ${rule.meta.id} must use workspace execution to read source paths or declare uncached cross-file execution to read HTML paths.`,
+        );
+      state.readsInventory = true;
+      if (kind === "html") return selectHtmlPaths(session.root, session.config, session.project);
+      return session.files
+        .filter((entry) => entry.sourceKind !== "module")
+        .map((entry) => entry.path);
+    },
+    async importMigrations() {
+      if (phase === "file")
+        throw new Error(
+          `Rule ${rule.meta.id} must use workspace execution to read import migrations.`,
+        );
+      state.readsInventory = true;
+      return session.gitChanges
+        ? collectImportMigrations(session.root, session.gitChanges)
+        : undefined;
+    },
+    componentUsage() {
+      if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+        throw new Error(
+          `Rule ${rule.meta.id} read the component usage graph from a file Rule. Set meta.requires.crossFile to true and meta.cacheScope to "none", or set meta.execution to "workspace".`,
+        );
+      state.readsInventory = true;
+      return componentUsageGraph(session);
+    },
+    importGraph() {
+      if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+        throw new Error(
+          `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read the import graph.`,
+        );
+      state.readsInventory = true;
+      return importGraphInventory(session);
+    },
+    async exportUsage() {
+      if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+        throw new Error(
+          `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read export usage.`,
+        );
+      state.readsInventory = true;
+      return exportUsageInventory(session, await importGraphInventory(session));
+    },
+    async autoImportProviders() {
+      if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
+        throw new Error(
+          `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read auto-import providers.`,
+        );
+      state.readsInventory = true;
+      await importGraphInventory(session);
+      const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
+      const consumerPaths = new Map<ReadonlySet<number>, ReadonlySet<string>>();
+      return (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
+        ({ file, consumers, ...provider }) => {
+          const path = paths.get(file);
+          if (path === undefined) return [];
+          let resolved = consumerPaths.get(consumers);
+          if (!resolved) {
+            resolved = new Set([...consumers].flatMap((id) => paths.get(id) ?? []));
+            consumerPaths.set(consumers, resolved);
+          }
+          return [{ ...provider, file: path, consumers: resolved }];
+        },
+      );
+    },
+  };
+}
+
 function createRuleRun(
   session: ScanSession,
   file: SourceFileHandle,
@@ -586,23 +717,13 @@ function createRuleRun(
 ): RuleRun {
   const frame = session.ruleInputs.frame(workspaceViewRoot(project));
   const currentSeverity = currentRuleConfig.severity ?? rule.meta.severity;
-  let readsInventory = false;
-  const context: RuleContext = {
-    get project() {
-      return project;
-    },
-    get file() {
-      return file;
-    },
-    get sfc() {
-      return file.sfc;
-    },
-    get severity() {
-      return currentSeverity;
-    },
-    get options() {
-      return currentRuleConfig.options;
-    },
+  const state: RuleRunState = { session, rule, phase, file, frame, readsInventory: false };
+  const context = createRuleContext({
+    [runStateKey]: state,
+    project,
+    file,
+    severity: currentSeverity,
+    options: currentRuleConfig.options,
     report(
       diagnostic,
       { projectLevel, data, fingerprintAnchor, ...metadata }: RuleReportMetadata = {},
@@ -658,80 +779,6 @@ function createRuleRun(
       );
       (sink ?? session.diagnostics).push(next);
     },
-    fs: frame.fs,
-    cache: frame.cache,
-    inventory: {
-      async sourcePaths(kind) {
-        if (
-          phase === "file" &&
-          (kind !== "html" || !rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none")
-        )
-          throw new Error(
-            `Rule ${rule.meta.id} must use workspace execution to read source paths or declare uncached cross-file execution to read HTML paths.`,
-          );
-        readsInventory = true;
-        if (kind === "html") return selectHtmlPaths(session.root, session.config, session.project);
-        return session.files
-          .filter((entry) => entry.sourceKind !== "module")
-          .map((entry) => entry.path);
-      },
-      async importMigrations() {
-        if (phase === "file")
-          throw new Error(
-            `Rule ${rule.meta.id} must use workspace execution to read import migrations.`,
-          );
-        readsInventory = true;
-        return session.gitChanges
-          ? collectImportMigrations(session.root, session.gitChanges)
-          : undefined;
-      },
-      componentUsage() {
-        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
-          throw new Error(
-            `Rule ${rule.meta.id} read the component usage graph from a file Rule. Set meta.requires.crossFile to true and meta.cacheScope to "none", or set meta.execution to "workspace".`,
-          );
-        readsInventory = true;
-        return componentUsageGraph(session);
-      },
-      importGraph() {
-        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
-          throw new Error(
-            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read the import graph.`,
-          );
-        readsInventory = true;
-        return importGraphInventory(session);
-      },
-      async exportUsage() {
-        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
-          throw new Error(
-            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read export usage.`,
-          );
-        readsInventory = true;
-        return exportUsageInventory(session, await importGraphInventory(session));
-      },
-      async autoImportProviders() {
-        if (phase === "file" && (!rule.meta.requires?.crossFile || rule.meta.cacheScope !== "none"))
-          throw new Error(
-            `Rule ${rule.meta.id} must use workspace execution or declare uncached cross-file execution to read auto-import providers.`,
-          );
-        readsInventory = true;
-        await importGraphInventory(session);
-        const paths = new Map(session.facts.map((fact) => [fact.fileId, fact.path]));
-        const consumerPaths = new Map<ReadonlySet<number>, ReadonlySet<string>>();
-        return (sessionAutoImportBundles(session)?.providers ?? []).flatMap(
-          ({ file, consumers, ...provider }) => {
-            const path = paths.get(file);
-            if (path === undefined) return [];
-            let resolved = consumerPaths.get(consumers);
-            if (!resolved) {
-              resolved = new Set([...consumers].flatMap((id) => paths.get(id) ?? []));
-              consumerPaths.set(consumers, resolved);
-            }
-            return [{ ...provider, file: path, consumers: resolved }];
-          },
-        );
-      },
-    },
     helpers: session.helpers,
     range(nodeOrStart, end) {
       if (nodeOrStart === undefined || nodeOrStart === null) return undefined;
@@ -742,7 +789,7 @@ function createRuleRun(
         ? session.helpers.rangeFromOffsets(file.path, file.text, offsets.start, offsets.end)
         : undefined;
     },
-  };
+  });
   shareDefaultScanFiles(context, session.defaultFiles);
   if (phase === "workspace") {
     workspaceReportingContexts.set(context, (file, ruleId = rule.meta.id) => {
@@ -762,7 +809,7 @@ function createRuleRun(
     context,
     frame,
     get readsInventory() {
-      return readsInventory;
+      return state.readsInventory;
     },
   };
 }

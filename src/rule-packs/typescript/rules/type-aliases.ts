@@ -11,7 +11,7 @@ type Scope = { parent?: Scope; bindings: Map<string, Declaration[]> };
 type Substitution = { node: TSType; substitutions: Map<Declaration, Substitution> };
 
 type ResolverState = {
-  scopes: WeakMap<object, Scope>;
+  scopes: Map<NodeOf<"TSTypeReference">, Scope>;
   aliases: NodeOf<"TSTypeAliasDeclaration">[];
   importSources: WeakMap<object, string>;
   namespaces: WeakMap<Scope, Map<string, Scope>>;
@@ -45,7 +45,7 @@ function buildTypeAliasResolver(
   ambient: boolean,
 ) {
   const state: ResolverState = {
-    scopes: new WeakMap(),
+    scopes: new Map(),
     aliases: [],
     importSources: new WeakMap(),
     namespaces: new WeakMap(),
@@ -53,7 +53,6 @@ function buildTypeAliasResolver(
   const root: Scope = { bindings: new Map() };
   if (setup && program.type === "Program") {
     const setupScope = createSetupScope(root, setup);
-    state.scopes.set(program, root);
     for (const statement of program.body) {
       const isSetupLocal =
         statement.start >= setup.loc.start.offset &&
@@ -69,7 +68,7 @@ function buildTypeAliasResolver(
     aliases,
     resolvesToKeyword: (node: TSType | null | undefined, keyword: string) =>
       resolvesToKeyword(state, node, keyword),
-    rootBinding: (node: Node, name: string, namespace: boolean) =>
+    rootBinding: (node: NodeOf<"TSTypeReference">, name: string, namespace: boolean) =>
       rootBinding(state, node, name, namespace),
     sameSimpleReference: (left: TSType, right: TSType): boolean => {
       if (
@@ -163,8 +162,6 @@ function collectNamespace(
     members.set(node.id.name, shared);
   }
   const local: Scope = { parent: shared, bindings: new Map() };
-  state.scopes.set(node, outer);
-  state.scopes.set(node.body, local);
   if (node.body.type === "TSModuleDeclaration") {
     collectNamespace(state, node.body, local, shared, ambient);
     return true;
@@ -180,7 +177,6 @@ function collectNamespace(
     );
   for (const statement of statements) {
     if (statement.type === "ExportNamedDeclaration" && statement.declaration) {
-      state.scopes.set(statement, local);
       collect(state, statement.declaration, local, shared, ambient);
     } else {
       const exported = implicitExports && statement.type !== "TSImportEqualsDeclaration";
@@ -189,6 +185,14 @@ function collectNamespace(
   }
   return true;
 }
+
+const SCOPED_NODES: ReadonlySet<string> = new Set([
+  "BlockStatement",
+  "TSModuleBlock",
+  "StaticBlock",
+  "SwitchStatement",
+  "ClassExpression",
+]);
 
 function collect(state: ResolverState, node: Node, outer: Scope, exports?: Scope, ambient = false) {
   if (node.type === "ImportDeclaration") {
@@ -216,19 +220,11 @@ function collect(state: ResolverState, node: Node, outer: Scope, exports?: Scope
   )
     bind(outer, node.local.name, node);
   const parameters = typeParameters(node);
-  const ownsScope =
-    parameters.length ||
-    [
-      "BlockStatement",
-      "TSModuleBlock",
-      "StaticBlock",
-      "SwitchStatement",
-      "ClassExpression",
-    ].includes(node.type);
+  const ownsScope = parameters.length || SCOPED_NODES.has(node.type);
   const scope = ownsScope ? { parent: outer, bindings: new Map<string, Declaration[]>() } : outer;
   if (node.type === "ClassExpression" && node.id?.name) bind(scope, node.id.name, node);
   for (const parameter of parameters) bind(scope, parameter.name.name, parameter);
-  state.scopes.set(node, scope);
+  if (node.type === "TSTypeReference") state.scopes.set(node, scope);
   for (const key of getNodeVisitorKeys(node)) {
     const value: unknown = Reflect.get(node, key);
     for (const child of Array.isArray(value) ? value : [value]) {
@@ -333,7 +329,7 @@ function resolvesToKeyword(
 
 function rootBinding(
   state: ResolverState,
-  node: Node,
+  node: NodeOf<"TSTypeReference">,
   name: string,
   namespace: boolean,
 ): Declaration | null {

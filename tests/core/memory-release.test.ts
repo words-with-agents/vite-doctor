@@ -26,6 +26,7 @@ import {
   type RuleContext,
   type SourceFileHandle,
 } from "../../src/core/index.ts";
+import { walk } from "../../src/core/ast.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
 
 test("parseSourceFiles and runFileRules release ASTs and source text after each file", async () => {
@@ -169,6 +170,35 @@ test("createLocalEvidence keeps the option variants apart when the program tells
   );
   expect(first?.written).toBe(true);
   for (const binding of rest) expect(binding).toBe(first);
+});
+
+test("createLocalEvidence resolves names in the scope that encloses each node", () => {
+  const source = `const kind = 0;
+function read(input: number) {
+  switch (kind) { default: const kind = input; return [kind]; }
+}
+namespace Inner { export const kind = 1; console.log(kind); }
+`;
+  const program = parseScriptResult("sample.ts", source, "ts", { astType: "ts" }).ast!;
+  const evidence = createLocalEvidence(program);
+  const found: unknown[] = [];
+  walk(program, (node) => {
+    if (node.type !== "Identifier" || node.name !== "kind") return;
+    const declaration = evidence.binding(node)?.node;
+    found.push([
+      evidence.parent(node)?.type,
+      declaration && source.slice(0, declaration.start).split("\n").length,
+      evidence.owner(node)?.type,
+    ]);
+  });
+  expect(found).toEqual([
+    ["VariableDeclarator", 1, "Program"],
+    ["SwitchStatement", 1, "FunctionDeclaration"],
+    ["VariableDeclarator", 3, "FunctionDeclaration"],
+    ["ArrayExpression", 3, "FunctionDeclaration"],
+    ["VariableDeclarator", 5, "Program"],
+    ["CallExpression", 5, "Program"],
+  ]);
 });
 
 test("createTypeAliasResolver shares one resolver per program and setup boundary", () => {

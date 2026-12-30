@@ -36,9 +36,9 @@ type Scope = {
 
 /** What createLocalEvidence learns about one program: its scopes, parents and writes. */
 type EvidenceState = {
-  /** The scope each node is in. */
-  scopes: WeakMap<object, Scope>;
-  parents: WeakMap<object, Node>;
+  /** The nodes that open or change a scope; `scopeOf` finds the scope of any other node. */
+  scopes: Map<object, Scope>;
+  parents: Map<Node, Node>;
   /** Every assignment, update and delete target, in source order. */
   writes: Node[];
   identifiers: NodeOf<"Identifier">[];
@@ -99,8 +99,8 @@ export function createLocalEvidence(
   );
   if (!state) {
     state = {
-      scopes: new WeakMap(),
-      parents: new WeakMap(),
+      scopes: new Map(),
+      parents: new Map(),
       writes: [],
       identifiers: [],
       namespaces: new WeakMap(),
@@ -113,6 +113,7 @@ export function createLocalEvidence(
       hasAssertedWrite: false,
       hasFunctionSignature: false,
     };
+    state.scopes.set(program, state.root);
     collect(state, program, state.root);
     for (const write of state.writes) markWrite(state, write);
     states.push(state);
@@ -137,7 +138,7 @@ export function createLocalEvidence(
     isArray: (node: MaybeNode, seen?: Set<Binding>) =>
       isArray(shared, node, unwrapArrayAssertions, seen),
     known: (node: MaybeNode, owner?: Node, seen?: Set<Binding>) => known(shared, node, owner, seen),
-    owner: (node: Node) => shared.scopes.get(node)?.owner,
+    owner: (node: Node) => scopeOf(shared, node)?.owner,
   };
 }
 
@@ -220,7 +221,6 @@ function collectNamespace(state: EvidenceState, node: Namespace, outer: Scope, e
   for (const statement of node.body.body) {
     state.parents.set(statement, node.body);
     if (statement.type === "ExportNamedDeclaration" && statement.declaration) {
-      state.scopes.set(statement, local);
       state.parents.set(statement.declaration, statement);
       collect(state, statement.declaration, local, shared);
     } else {
@@ -228,6 +228,26 @@ function collectNamespace(state: EvidenceState, node: Namespace, outer: Scope, e
     }
   }
   return true;
+}
+
+const SCOPED_NODES: ReadonlySet<string> = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "ForStatement",
+  "ForOfStatement",
+  "ForInStatement",
+  "SwitchStatement",
+  "CatchClause",
+  "ClassExpression",
+  "TSModuleBlock",
+]);
+
+function scopeOf(state: EvidenceState, node: Node): Scope | undefined {
+  for (let current: Node | undefined = node; current; current = state.parents.get(current)) {
+    const scope = state.scopes.get(current);
+    if (scope) return scope;
+  }
+  return undefined;
 }
 
 function collect(
@@ -279,20 +299,7 @@ function collect(
     node.type === "FunctionExpression" ||
     node.type === "ArrowFunctionExpression";
   const parameters = typeParameters(node);
-  const scoped =
-    isFunction ||
-    [
-      "BlockStatement",
-      "StaticBlock",
-      "ForStatement",
-      "ForOfStatement",
-      "ForInStatement",
-      "SwitchStatement",
-      "CatchClause",
-      "ClassExpression",
-      "TSModuleBlock",
-    ].includes(node.type) ||
-    parameters.length;
+  const scoped = isFunction || SCOPED_NODES.has(node.type) || parameters.length;
   const scope: Scope = scoped
     ? {
         parent: outer,
@@ -312,7 +319,7 @@ function collect(
   }
   if (node.type === "ClassExpression") bind(node.id, scope, { kind: "other" });
   if (node.type === "CatchClause") bind(node.param, scope, { kind: "other" });
-  state.scopes.set(node, scope);
+  if (scoped) state.scopes.set(node, scope);
   if (node.type === "VariableDeclaration") {
     let target = scope;
     if (node.kind === "var")
@@ -336,10 +343,12 @@ function collect(
     for (const child of Array.isArray(value) ? value : [value]) {
       if (!isNode(child)) continue;
       state.parents.set(child, node);
+      const isDiscriminant = node.type === "SwitchStatement" && key === "discriminant";
+      if (isDiscriminant) state.scopes.set(child, outer);
       collect(
         state,
         child,
-        node.type === "SwitchStatement" && key === "discriminant" ? outer : scope,
+        isDiscriminant ? outer : scope,
         undefined,
         isFunction && key === "body" && node.params.some((param) => param.type !== "Identifier"),
       );
@@ -368,7 +377,7 @@ function binding(state: EvidenceState, input: MaybeNode): Binding | null {
 }
 
 function bindingAt(state: EvidenceState, name: string, node: Node): Binding | null {
-  for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
+  for (let scope = scopeOf(state, node); scope; scope = scope.parent) {
     const found = scope.bindings.get(name);
     if (found)
       return found.length === 1 ? found[0] : { ...found[0], kind: "ambiguous", written: true };
@@ -393,7 +402,7 @@ function markWrite(state: EvidenceState, input: MaybeNode) {
       const writes = state.bindingWrites.get(target);
       if (writes) writes.push(node);
       else state.bindingWrites.set(target, [node]);
-      if (target.owner === state.scopes.get(node)?.owner) target.written = true;
+      if (target.owner === scopeOf(state, node)?.owner) target.written = true;
     }
   } else if (isMemberExpression(node)) {
     for (
@@ -455,7 +464,7 @@ function globalType(state: EvidenceState, node: MaybeNode, name: string): boolea
 function typeBinding(state: EvidenceState, node: NodeOf<"TSTypeReference">) {
   if (node.typeName.type !== "Identifier") return;
   const name = node.typeName.name;
-  for (let scope = state.scopes.get(node); scope; scope = scope.parent) {
+  for (let scope = scopeOf(state, node); scope; scope = scope.parent) {
     const binding = scope.types.get(name);
     if (binding) return binding;
   }

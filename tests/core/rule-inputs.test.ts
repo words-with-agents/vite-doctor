@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { RuleInputs } from "../../src/core/internal/rule-inputs.ts";
-import { allDiagnostics, createRule } from "../../src/core/index.ts";
+import { allDiagnostics, createRule, type RuleContext } from "../../src/core/index.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 
 let root: string;
@@ -170,4 +170,30 @@ test("Rules read other project files through ctx.fs", async () => {
   expect(result.diagnostics.map((diagnostic) => diagnostic.ruleId)).toEqual([
     "fixture/reads-sibling",
   ]);
+});
+
+test("copies of a Rule context share its file system, cache and inventory", async () => {
+  const shared: boolean[] = [];
+  const rule = createRule({
+    meta: {
+      id: "fixture/copied-context",
+      title: "Copies its context",
+      category: "fixture",
+      severity: "warn",
+    },
+    create(ctx) {
+      // The copies come first, so they are what builds each service.
+      const copies: RuleContext[] = [Object.create(ctx), { ...ctx }];
+      for (const copy of copies)
+        for (const key of ["fs", "cache", "inventory", "sfc"] as const)
+          shared.push(copy[key] === ctx[key]);
+      shared.push(copies[1].fs.readText("src/a.ts") === ctx.file.text);
+    },
+  });
+  await runProjectFixture({
+    framework: "vite",
+    rules: [rule],
+    files: { "src/a.ts": "export const a = 1;\n" },
+  });
+  expect(shared).toEqual(Array.from({ length: 9 }, () => true));
 });
