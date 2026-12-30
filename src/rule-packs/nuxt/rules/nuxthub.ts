@@ -36,7 +36,10 @@ import {
   variesOnHeaders,
 } from "../../nitro/rules/request-helpers.js";
 import { nitroFileRoutePath, nitroRouteFile } from "../../nitro/rules/server-layout.js";
-import { readStaticConfigOptions } from "../../nitro/rules/nitro-static-config.js";
+import {
+  readStaticConfigOptions,
+  type StaticConfigOption,
+} from "../../nitro/rules/nitro-static-config.js";
 import { diagnostics } from "../diagnostics.js";
 import {
   type ObjectMember,
@@ -590,14 +593,33 @@ function isUncoveredRoute(ctx: RuleContext) {
   if (!file) return false;
   const options = readStaticConfigOptions(ctx, "nuxt");
   const route = nitroFileRoutePath(ctx, file);
-  const prerender =
-    options.findLast(({ path }) => path.join(".") === "nitro.prerender")?.prerenderRoutes ??
-    options.findLast(({ path }) => path.join(".") === "prerender")?.prerenderRoutes;
-  const rootRules = options.findLast(({ path }) => path.join(".") === "routeRules");
-  const nitroRules = options.findLast(({ path }) => path.join(".") === "nitro.routeRules");
-  if ([rootRules, nitroRules].some((option) => option && !option.routeRules)) return false;
-  const rules = { ...rootRules?.routeRules, ...nitroRules?.routeRules };
-  return !hasNitroRouteCoverage(rules, route, prerender?.paths);
+  const { rules, prerenderPaths } = staticRouteRules(options);
+  return rules !== null && !hasNitroRouteCoverage(rules, route, prerenderPaths);
+}
+
+interface StaticRouteRules {
+  /** `null` when the config sets route rules that Doctor cannot read. */
+  rules: Record<string, unknown> | null;
+  prerenderPaths?: string[];
+}
+
+const staticRouteRulesByOptions = new WeakMap<StaticConfigOption[], StaticRouteRules>();
+
+// `hasNitroRouteCoverage` caches its matcher by the rules object, so every handler must pass the same one.
+function staticRouteRules(options: StaticConfigOption[]): StaticRouteRules {
+  const cached = staticRouteRulesByOptions.get(options);
+  if (cached) return cached;
+  const last = (name: string) => options.findLast(({ path }) => path.join(".") === name);
+  const rootRules = last("routeRules");
+  const nitroRules = last("nitro.routeRules");
+  const unreadable = [rootRules, nitroRules].some((option) => option && !option.routeRules);
+  const merged: StaticRouteRules = {
+    rules: unreadable ? null : { ...rootRules?.routeRules, ...nitroRules?.routeRules },
+    prerenderPaths: (last("nitro.prerender")?.prerenderRoutes ?? last("prerender")?.prerenderRoutes)
+      ?.paths,
+  };
+  staticRouteRulesByOptions.set(options, merged);
+  return merged;
 }
 
 const rules: DoctorRule[] = [noPersonalizedCachedHandler, preferCachedEventHandler];
