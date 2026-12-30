@@ -193,15 +193,26 @@ export function manifestPropertyRange(
       continue;
     }
     if (value.type !== "ObjectExpression") return;
-    const property = literalProperties(value).get(name);
+    const property = literalProperty(value, name);
     if (!property) return;
     if (last) return range(target === "value" ? property.value : property);
     value = property.value;
   }
 }
 
-/** Properties by literal key; the last duplicate wins, as in `JSON.parse`. */
-function literalProperties(object: NodeOf<"ObjectExpression">): Map<unknown, NodeOf<"Property">> {
+/** The property with a literal key; the last duplicate wins, as in `JSON.parse`. */
+function literalProperty(
+  object: NodeOf<"ObjectExpression">,
+  name: string,
+): NodeOf<"Property"> | undefined {
+  // Generated exports hold thousands of small objects, and a map for each costs memory.
+  if (object.properties.length <= 16) {
+    const property = object.properties.findLast(
+      (member) =>
+        member.type === "Property" && member.key.type === "Literal" && member.key.value === name,
+    );
+    return property?.type === "Property" ? property : undefined;
+  }
   let properties = propertiesByObject.get(object);
   if (!properties) {
     properties = new Map();
@@ -210,7 +221,7 @@ function literalProperties(object: NodeOf<"ObjectExpression">): Map<unknown, Nod
         properties.set(member.key.value, member);
     propertiesByObject.set(object, properties);
   }
-  return properties;
+  return properties.get(name);
 }
 
 /**

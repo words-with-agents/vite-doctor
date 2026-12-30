@@ -65,8 +65,9 @@ test("reports conditions sugar and nested conditions under node, once per object
   expect(sugar[0]!.message).toContain('"default" comes before "require"');
 });
 
-test("points at the last duplicate key and into array targets", async () => {
-  const text = `{ "exports": { "./old": "./old.js" }, "exports": { ".": [
+test.each([0, 20])("points at the last duplicate key among %i others", async (count) => {
+  const others = Array.from({ length: count }, (_, i) => `"./${i}": "./${i}.js", `).join("");
+  const text = `{ "exports": { "./old": "./old.js" }, "exports": { ${others}".": "./old.js", ".": [
     { "default": "./a.js", "default": "./b.js", "import": "./a.mjs", "import": "./b.mjs" }
   ] } }`;
   const diagnostics = await shadowed({}, { "package.json": text });
