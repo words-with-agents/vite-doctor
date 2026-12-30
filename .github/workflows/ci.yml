@@ -58,6 +58,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Check that the build leaves package.json as committed
+        run: git diff --exit-code -- package.json
       - name: Check changed library code with Vite Doctor Strict
         if: github.event_name == 'pull_request' && github.event.action != 'closed'
         run: |
