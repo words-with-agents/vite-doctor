@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { runViteDoctor } from "../../src/doctor.ts";
 import { runProjectFixture } from "../../src/core/testkit.ts";
 import { noDeadResolvedConfigGuard } from "../../src/rules.ts";
 
@@ -81,3 +85,38 @@ test.each(["script", 'script setup lang="ts"'])(
     ).toEqual([]);
   },
 );
+
+test("VITE0035 follows hand-written hook calls through cached runs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "vite-doctor-dead-guards-"));
+  const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+  const scan = async () => {
+    const { diagnostics } = await runViteDoctor({
+      root,
+      framework: "vite",
+      extends: ["strict"],
+      rules: noDeadResolvedConfigGuard.meta.id,
+      cache: true,
+    });
+    return diagnostics.map(({ code, file }) => `${code} ${relative(root, file)}`);
+  };
+  const call = "plugin.configResolved({ root: '/' })\n";
+  const reported = ["VITE0035 src/m.ts"];
+  try {
+    mkdirSync(join(root, "src"));
+    write("package.json", JSON.stringify({ type: "module", dependencies: { vite: "^8.0.0" } }));
+    write("src/a.ts", call);
+    write("src/m.ts", plugin("configResolved(config) { return config.plugins ?? [] }"));
+    write("src/z.ts", call);
+    expect(await scan()).toEqual([]);
+    expect(await scan()).toEqual([]);
+    write("src/a.ts", "export {}\n");
+    expect(await scan()).toEqual([]);
+    write("src/z.ts", "export {}\n");
+    expect(await scan()).toEqual(reported);
+    expect(await scan()).toEqual(reported);
+    write("src/z.ts", call);
+    expect(await scan()).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

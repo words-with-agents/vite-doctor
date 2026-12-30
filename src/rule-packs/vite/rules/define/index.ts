@@ -49,7 +49,7 @@ export const noUnusedDefine = createRule({
       async onWorkspaceEnd() {
         const configs = await readViteConfigFacts(ctx);
         if (!configs.some((config) => config.define.length)) return;
-        const sources = (await readProjectSources(ctx)).map((source) => ({
+        const sources = Array.from(readProjectSources(ctx), (source) => ({
           ...source,
           references: defineReferences(source.file, source.text),
         }));

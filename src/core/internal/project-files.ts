@@ -174,11 +174,13 @@ export function globProjectTree(
   exclude: string[],
 ): string[] | undefined {
   if (!/^\*\*\/[^/*]*\*[^/*]+$/.test(pattern)) return undefined;
-  if (!SKIPPED_DIRECTORY_EXCLUDES.every((skipped) => exclude.includes(skipped))) return undefined;
+  const skipped = new Set(exclude.map((skip) => /^\*\*\/([\w.-]+)\/\*\*$/.exec(skip)?.[1]));
+  // An installed dependency tree can be far larger than the project.
+  if (!skipped.has("node_modules")) return undefined;
   const alternatives = expandBraces(pattern);
   // `fs.glob` finds nothing below a `cwd` that is itself a symlink, and the walk would.
   if (!alternatives || !lstatSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return undefined;
-  const walk = new ProjectFileWalk(cwd);
+  const walk = new ProjectFileWalk(cwd, (_, name) => skipped.has(name));
   const entries = walk.complete();
   const symlinkedDirectories = entries.filter((entry) => entry.kind === "symlinked-directory");
   if (!isWalkPattern(pattern, symlinkedDirectories)) return undefined;

@@ -79,17 +79,14 @@ export async function readViteConfigFacts(ctx: RuleContext): Promise<ViteConfigF
   });
 }
 
-export async function readProjectSources(
-  ctx: RuleContext,
-): Promise<Array<{ file: string; text: string }>> {
-  const files: Array<{ file: string; text: string }> = [];
+/** Reads each file when the caller reaches it, so a Rule that stops early skips the rest. */
+export function* readProjectSources(ctx: RuleContext): Generator<{ file: string; text: string }> {
   for (const file of ctx.fs.glob(SOURCE_GLOB, {
     exclude: [...GENERATED_SOURCE_EXCLUDE, "**/*.d.ts"],
   })) {
     if (!ctx.fs.stat(file)?.isFile()) continue;
-    files.push({ file, text: ctx.fs.readText(file) ?? "" });
+    yield { file, text: ctx.fs.readText(file) ?? "" };
   }
-  return files;
 }
 
 export function isViteConfigFile(path: string): boolean {

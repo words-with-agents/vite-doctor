@@ -289,7 +289,7 @@ async function collectBrowserWorkerEntries(ctx: RuleContext) {
       : undefined;
   const entries = new Set<string>();
   const pending: Array<Promise<void>> = [];
-  for (const { file, text } of await readProjectSources(ctx)) {
+  for (const { file, text } of readProjectSources(ctx)) {
     if (isServerSidePath(file) || !/worker/i.test(text)) continue;
     const scope = file.endsWith(".vue")
       ? analyzeVueScriptBlocks((await parseSfcFile(file, text)).descriptor, text)

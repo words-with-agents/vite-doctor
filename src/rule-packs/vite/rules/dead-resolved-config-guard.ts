@@ -56,7 +56,7 @@ export const noDeadResolvedConfigGuard = createRule({
     return {
       async onWorkspaceEnd() {
         const guards = new Map<string, { text: string; found: Guard[] }>();
-        for (const { file, text } of await readProjectSources(ctx)) {
+        for (const { file, text } of readProjectSources(ctx)) {
           if (!text.includes(HOOK)) continue;
           const vue = file.endsWith(".vue");
           const scope = vue
