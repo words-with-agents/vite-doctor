@@ -10,6 +10,7 @@ import {
   buildWorkspaceGraph,
   runStructuralGraphRules,
 } from "../../src/core/internal/workspace-graph.ts";
+import { createGraphIndex } from "../../src/core/internal/workspace-graph-index.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 
 test.each(["src/main.ts", "src/main.js", "app.vue"])(
@@ -347,3 +348,38 @@ async function withProject(files: Record<string, string>, run: (root: string) =>
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("scopes alias imports to their Nuxt package and reads file paths once for the rest", async () => {
+  await withProject(
+    {
+      "apps/a/lib/both.ts": "",
+      "apps/b/lib/both.ts": "",
+      "apps/b/server/api.ts": "",
+      "packages/ui/app/theme.ts": "",
+      "packages/ui/shared/size.ts": "",
+      "tools/run.ts": "",
+    },
+    async (root) => {
+      const session = await createScanSession({ root, cache: false });
+      await parseSourceFiles(session);
+      const facts = await sourceFacts(session);
+      session.project.workspacePackages = [{ root: "apps/b", framework: "nuxt", packages: {} }];
+      let reads = 0;
+      Object.defineProperty(session, "facts", { get: () => (reads++, facts) });
+      const index = createGraphIndex(session, session.ruleInputs.frame().fs);
+      const read = (from: string, specifier: string) => {
+        const id = index.resolveImport({ path: join(session.root, from) }, specifier);
+        return facts.find((fact) => fact.fileId === id)?.relativePath;
+      };
+
+      expect(read("tools/run.ts", "~~/lib/both")).toBe("apps/a/lib/both.ts");
+      expect(read("tools/run.ts", "@/theme")).toBe("packages/ui/app/theme.ts");
+      const readsForFirstImports = reads;
+      expect(read("apps/b/lib/both.ts", "~~/lib/both")).toBe("apps/b/lib/both.ts");
+      expect(read("apps/b/lib/both.ts", "@/theme")).toBeUndefined();
+      expect(read("tools/run.ts", "@@/server/api")).toBe("apps/b/server/api.ts");
+      expect(read("tools/run.ts", "~/size")).toBe("packages/ui/shared/size.ts");
+      expect(reads).toBe(readsForFirstImports);
+    },
+  );
+});

@@ -37,6 +37,9 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
     extended: new Map<string, ts.ExtendedConfigCacheEntry>(),
   };
   let packageDeps: PackageDependencyFacts | undefined;
+  // Files outside every Nuxt package share these roots, and finding them reads every file's path.
+  let unownedPackageRoots: string[] | undefined;
+  let unownedAliasRoots: string[] | undefined;
 
   const firstMatch = (bases: string[]): number | undefined => {
     for (const base of bases) {
@@ -69,12 +72,16 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   ): number | undefined => {
     const packageRoot = packageRootForFile(session, from.path);
     if (specifier.startsWith("~~/") || specifier.startsWith("@@/")) {
-      const roots = packageRoot ? [packageRoot] : ["", ...workspacePackageRoots(session)];
+      const roots = packageRoot
+        ? [packageRoot]
+        : (unownedPackageRoots ??= ["", ...workspacePackageRoots(session)]);
       return firstMatch(rootAliasImportBases(roots, specifier.slice(3)));
     }
     if (specifier.startsWith("~/") || specifier.startsWith("@/")) {
       const base = specifier.slice(2);
-      const roots = aliasImportRoots(session, packageRoot);
+      const roots = packageRoot
+        ? aliasImportRoots(session, packageRoot)
+        : (unownedAliasRoots ??= aliasImportRoots(session));
       return firstMatch(roots.map((root) => (root ? `${root}/${base}` : base)));
     }
     return firstMatch([relative(session.root, resolve(sourceDirectory(from), specifier))]);
