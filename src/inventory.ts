@@ -8,7 +8,7 @@ import type {
 } from "./core/index.js";
 import { sessionAutoImportBundles } from "./core/internal/auto-import-edges.js";
 import { componentUsageGraph } from "./core/internal/component-inventory.js";
-import { parseSourceFiles, sourceFacts } from "./core/internal/facts.js";
+import { parseSourceFiles } from "./core/internal/facts.js";
 import {
   createScanSession,
   persistScanCache,
@@ -125,7 +125,6 @@ export async function createInventoryReport(
 
 async function inventoryReport(session: ScanSession, file?: string): Promise<InventoryReport> {
   await parseSourceFiles(session);
-  session.facts = await sourceFacts(session);
   const graph = await importGraphInventory(session);
   const components = await componentUsageGraph(session);
   const registrations = nuxtRegistrations(session.project.nuxt);

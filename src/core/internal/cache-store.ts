@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import {
   lstatSync,
   mkdirSync,
@@ -726,7 +727,13 @@ function* factsPieces(facts: Record<string, StoredFacts>): Generator<string> {
 
 function* storePieces(index: string, facts: Iterable<string>): Generator<string> {
   yield `${index}\n`;
-  yield* facts;
+  // readStore decodes the complete file into one string.
+  let length = index.length + 1;
+  for (const piece of facts) {
+    length += piece.length;
+    if (length > constants.MAX_STRING_LENGTH) throw new RangeError("Cache exceeds string limit");
+    yield piece;
+  }
 }
 
 interface LoadedStore {
