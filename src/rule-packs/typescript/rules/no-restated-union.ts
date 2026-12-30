@@ -1,6 +1,7 @@
 import { relative } from "pathe";
 import { createRule, type RuleContext, type SourceRange } from "../../../core/index.js";
 import { PARENS, unwrapExpression, walk, type Node } from "../../../core/ast.js";
+import { keepsFindingsIn } from "../../../core/internal/rule-execution.js";
 import { parseScript } from "../../../core/internal/script.js";
 import { diagnostics } from "../diagnostics.js";
 import { isConstAssertion, isTypeAssertion } from "./shared.js";
@@ -75,7 +76,22 @@ export const noRestatedUnion = createRule({
         const lists: RestatedList[] = [];
         const imports = new Map<string, Map<string, Set<string>>>();
         const graph = await ctx.inventory.importGraph();
-        for (const file of await ctx.inventory.sourcePaths()) {
+        const paths = await ctx.inventory.sourcePaths();
+        // A finding is located at the list and at its declarations, so a scoped run keeps lists in a
+        // reported file or in one that imports it. Each still compares against everything it imports.
+        const listFiles = new Set<string>();
+        for (const file of paths) {
+          if (!keepsFindingsIn(ctx, file)) continue;
+          listFiles.add(file);
+          for (const edge of graph.importersOf(file))
+            if (edge.kind === "import") listFiles.add(edge.from);
+        }
+        const declarationFiles = new Set(listFiles);
+        for (const file of listFiles)
+          for (const edge of graph.importsOf(file))
+            if (edge.kind === "import" && edge.to) declarationFiles.add(edge.to);
+        for (const file of paths) {
+          if (!declarationFiles.has(file)) continue;
           if (!sourceFile.test(file) || generatedFile.test(relative(ctx.project.root, file)))
             continue;
           const text = ctx.fs.readText(file);
@@ -87,6 +103,7 @@ export const noRestatedUnion = createRule({
             file,
             program.body.flatMap((statement) => exportedSources(file, statement, merged)),
           );
+          if (!listFiles.has(file)) continue;
           collectLists(file, program, lists);
           const targets = new Map(
             graph
