@@ -9,7 +9,6 @@ import {
 import {
   canMatchBroadConfigSuppression,
   InlineSuppressionIndex,
-  matchesSuppressionFile,
   settleDiagnosticIdentity,
   unusedConfigSuppressionEntries,
   type DiagnosticOccurrences,
@@ -313,6 +312,9 @@ export function reportUnusedConfigSuppressions(session: ScanSession): void {
   const replacedRules = session.enabledRules.filter((rule) =>
     session.ruleReplacements.has(rule.meta.id),
   );
+  const testFiles = new Set(
+    replacedRules.length ? session.testFiles.map(({ path }) => relative(root, path)) : [],
+  );
   const unused = unusedConfigSuppressionEntries(root, session.config, session.diagnostics).filter(
     ({ suppression }) => {
       if (suppression.ruleId ? !ran.has(suppression.ruleId) : !unscoped) return false;
@@ -321,6 +323,10 @@ export function reportUnusedConfigSuppressions(session: ScanSession): void {
       // A broad suppression is inconclusive when its Rule only ran in part of the workspace.
       if (!suppression.file && !coversWorkspace(scope)) return false;
       const pattern = suppression.file;
+      // The source inventory may omit files matched by a glob (for example excluded,
+      // ignored, or otherwise unavailable files). Without a complete target set we
+      // cannot prove that a wildcard suppression is stale.
+      if (pattern && isGlobPattern(pattern)) return false;
       const missingCoverage = replacedRules.some(({ meta }) => {
         if (
           suppression.ruleId
@@ -330,47 +336,28 @@ export function reportUnusedConfigSuppressions(session: ScanSession): void {
           return false;
         const reportsAcrossFiles =
           (meta.execution ?? "file") !== "file" || meta.reportScope === "project";
-        if (reportsAcrossFiles && (!pattern || matchesSuppressionFile("", pattern))) return true;
+        if (reportsAcrossFiles && !pattern) return true;
         const replacementApplies = (file: string) =>
           ruleInScope(session, meta.id, file) && hasFileRuleReplacement(session, meta.id, file);
-        for (const file of analyzed) {
-          if (
-            (!pattern || matchesSuppressionFile(file, pattern)) &&
-            replacementApplies(resolve(root, file))
-          )
-            return true;
-        }
-        return (
-          meta.includeTestFiles &&
-          session.testFiles.some(
-            ({ path }) =>
-              (!pattern || matchesSuppressionFile(relative(root, path), pattern)) &&
-              replacementApplies(path),
-          )
+        return (meta.includeTestFiles ? [analyzed, testFiles] : [analyzed]).some((files) =>
+          pattern
+            ? files.has(pattern) && replacementApplies(resolve(root, pattern))
+            : files.values().some((file) => replacementApplies(resolve(root, file))),
         );
       });
       if (missingCoverage) return false;
       if (!pattern) return unproven.size === 0;
-      // The source inventory may omit files matched by a glob (for example excluded,
-      // ignored, or otherwise unavailable files). Without a complete target set we
-      // cannot prove that a wildcard suppression is stale.
-      if (isGlobPattern(pattern)) return false;
-      let targets = [...analyzed].filter((file) => matchesSuppressionFile(file, pattern));
       // Only a literal path that no longer exists is provably stale; any other unanalyzed
       // target may be excluded, ignored, or outside the source inventory.
-      if (!targets.length) {
+      if (!analyzed.has(pattern)) {
         // A basename is matched by `nativeMatch` as a substring (for example,
         // `main.ts` matches `src/main.ts`). An omitted file can therefore still
         // satisfy this suppression even when no analyzed target is available.
-        if (isGlobPattern(pattern) || !pattern.includes("/") || existsSync(resolve(root, pattern)))
-          return false;
-        targets = [relative(root, resolve(root, pattern))];
+        if (!pattern.includes("/") || existsSync(resolve(root, pattern))) return false;
       }
-      if (targets.some((file) => unproven.has(file))) return false;
-      return (
-        !scope ||
-        targets.every((file) => scope.has(owningWorkspacePackage(workspacePackages, file)))
-      );
+      const target = relative(root, resolve(root, pattern));
+      if (unproven.has(target)) return false;
+      return !scope || scope.has(owningWorkspacePackage(workspacePackages, target));
     },
   );
   if (!unused.length) return;
