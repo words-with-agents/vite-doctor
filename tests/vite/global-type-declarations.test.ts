@@ -310,32 +310,53 @@ test("follows JSDoc imports in JavaScript files to env declarations", async () =
 
 // Each entry file reaches the declaration through a different piece of syntax TypeScript follows.
 test.each([
-  ["a type import inside a function", "export function load() { let env: import('./env').Env; }"],
-  ["a dynamic import", "async function load() { await import('./env'); }"],
-  ["a re-export", "const local = 1;\nexport * from './env'"],
-  ["an import assignment", "const local = 1;\nimport env = require('./env')"],
-  ["a reference after a comment", "// Entry\n/// <reference path='./env.d.ts' />\nconst local = 1"],
-  ["JSX that needs the runtime", "const view = <p />"],
+  ["an import type", "entry.d.ts", "interface Local {}\ndeclare const env: import('./env').Env"],
+  ["an import", "entry.d.ts", "import type { Env } from './env'\ninterface Local { env: Env }"],
+  ["a re-export", "entry.d.ts", "interface Local {}\nexport * from './env'"],
+  ["an import assignment", "entry.d.ts", "interface Local {}\nimport env = require('./env')"],
+  [
+    "a path reference after a comment",
+    "entry.d.ts",
+    "// Entry\n/// <reference path='./env.d.ts' />\ninterface Local {}",
+  ],
+  ["a type reference", "entry.d.ts", "/// <reference types='typed-env' />\ninterface Local {}"],
+  [
+    "a declaration with syntax errors",
+    "entry.d.ts",
+    "interface Local { a: }\ndeclare const = 1\nimport './env'",
+  ],
+  [
+    "a script with syntax errors",
+    "entry.ts",
+    "const local = 1;\nexport { /\nexport { Env } from './env'",
+  ],
+  ["a dynamic import", "entry.ts", "async function load() { await import('./env'); }"],
   [
     "the runtime of a JSX pragma",
-    "/** @jsxImportSource typed-pragma */\nconst local = 1;\nexport const view = <p />",
+    "entry.tsx",
+    "/** @jsxImportSource typed-jsx */\nexport const view = <p />",
   ],
-])("follows %s to an env declaration", async (_, source) => {
+])("follows %s to an env declaration", async (_, entry, source) => {
   const declaration =
     "export type Env = 1; declare global { interface ImportMetaEnv { VITE_TYPED: 1 } }";
   const { diagnostics } = await runProjectFixture({
     framework: "vite",
     rules: [noUntypedEnv],
     files: {
-      "tsconfig.json":
-        '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"typed-jsx","module":"esnext","moduleResolution":"bundler","types":[]},"files":["src/main.tsx","src/use.ts"]}',
-      "src/main.tsx": source,
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          jsx: "react-jsx",
+          module: "esnext",
+          moduleResolution: "bundler",
+          types: [],
+        },
+        files: [`src/${entry}`, "src/use.ts"],
+      }),
+      [`src/${entry}`]: source,
       "src/use.ts": "console.log(import.meta.env.VITE_TYPED, import.meta.env.VITE_UNTYPED)",
       "src/env.d.ts": declaration,
-      ...(source.includes("<p />") && {
-        [`node_modules/${source.includes("typed-pragma") ? "typed-pragma" : "typed-jsx"}/jsx-runtime.d.ts`]:
-          declaration,
-      }),
+      "node_modules/typed-env/index.d.ts": declaration,
+      "node_modules/typed-jsx/jsx-runtime.d.ts": declaration,
     },
   });
   expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual(["VITE_UNTYPED"]);
