@@ -111,6 +111,8 @@ function loadTypeProject(
     if (path?.endsWith(".vue")) return resolve(path);
   };
   const host: ts.CompilerHost = {
+    // Only imports and references matter here, and TypeScript still reads JSDoc in JavaScript files.
+    jsDocParsingMode: ts.JSDocParsingMode.ParseForTypeInfo,
     readFile,
     fileExists,
     directoryExists,
@@ -186,7 +188,12 @@ function vueSourceFile(
   target: ts.ScriptTarget | ts.CreateSourceFileOptions,
   scriptSources: Map<string, string>,
 ): ts.SourceFile {
-  const { descriptor } = loadVueCompilerSfc().parse(text, { filename: file });
+  const { descriptor } = loadVueCompilerSfc().parse(text, {
+    filename: file,
+    sourceMap: false,
+    // Leaves template expressions unparsed.
+    templateParseOptions: { prefixIdentifiers: false },
+  });
   const blocks = [descriptor.script, descriptor.scriptSetup];
   const script = blocks.flatMap((block) => (block ? [block.content] : []));
   const src = descriptor.script?.src;

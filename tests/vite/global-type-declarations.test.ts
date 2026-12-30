@@ -292,3 +292,18 @@ test.each([
     global ? [] : ["VITE0006", "VITE0011"],
   );
 });
+
+test("follows JSDoc imports in JavaScript files to env declarations", async () => {
+  const { diagnostics } = await runProjectFixture({
+    framework: "vite",
+    rules: [noUntypedEnv],
+    files: {
+      "tsconfig.json": '{"compilerOptions":{"allowJs":true},"files":["src/main.js"]}',
+      "src/main.js":
+        '/** @type {import("./env").Env} */\nexport const env = import.meta.env; import.meta.env.VITE_TYPED; import.meta.env.VITE_UNTYPED;',
+      "src/env.d.ts":
+        "export type Env = ImportMetaEnv; declare global { interface ImportMetaEnv { VITE_TYPED: string } }",
+    },
+  });
+  expect(diagnostics.map(({ message }) => /VITE_\w+/.exec(message)?.[0])).toEqual(["VITE_UNTYPED"]);
+});
