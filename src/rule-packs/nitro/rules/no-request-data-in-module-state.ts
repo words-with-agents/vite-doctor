@@ -318,10 +318,9 @@ function keepsSourceSlots(
 ): boolean {
   if (depth > 5 || !isLocalConst(binding)) return false;
 
-  let program: Node = binding;
-  for (let parent = parentOf(program); parent; parent = parentOf(program)) program = parent;
+  const scope = constScope(binding);
   const name = binding.id.name;
-  return scriptNodesOfType(program, "Identifier").every((node: NodeOf<"Identifier">) => {
+  return scriptNodesOfType(scope, "Identifier").every((node: NodeOf<"Identifier">) => {
     if (node.name !== name || node === binding.id) return true;
     const use = outerExpression(node);
     const parent = parentOf(use);
@@ -351,6 +350,12 @@ function keepsSourceSlots(
       parent.arguments.some((argument, index) => index > 0 && argument === use)
     );
   });
+}
+
+/** The node that holds every reference to a `const`. Cases of one `switch` share a scope. */
+function constScope(binding: ConstDeclarator) {
+  const owner = parentOf(parentOf(binding));
+  return owner?.type === "SwitchCase" ? parentOf(owner) : owner;
 }
 
 /** Whether `use` is the key of `parent`, a property, class member or type member, not computed. */
