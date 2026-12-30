@@ -133,11 +133,12 @@ function readProps(
       facts.props = undefined;
       continue;
     }
+    const name = camelize(key);
     const value =
       property.value.type === "AssignmentPattern" ? property.value.left : property.value;
-    if (value.type === "Identifier") aliases[value.name] = camelize(key);
+    if (value.type === "Identifier") aliases[value.name] = name;
     if (property.value.type === "AssignmentPattern") {
-      const prop = facts.props?.find((item) => item.name === camelize(key));
+      const prop = facts.props?.find((item) => item.name === name);
       if (!prop) continue;
       if (defaults) prop.localFallback = true;
       else setDefault(prop, staticString(property.value.right));
