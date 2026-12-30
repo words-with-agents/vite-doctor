@@ -84,7 +84,8 @@ export function addMetadataCommands(
           explicitConfig ? resolve(root, explicitConfig) : (await declarativeConfig(root))?.file,
         );
       });
-      writeStdout(formatInventoryReport(report, format));
+      // A pipe can still have buffered output when the synchronous cache write starts.
+      await new Promise<void>((done) => writeStdout(formatInventoryReport(report, format), done));
       save();
     });
   for (const option of inventory.options) if (option.negated) option.config.default = undefined;

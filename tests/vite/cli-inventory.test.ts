@@ -250,6 +250,11 @@ test(
     rmSync(cache, { recursive: true, force: true });
     const preload = `import fs from "node:fs";
       import { syncBuiltinESMExports } from "node:module";
+      const write = process.stdout.write.bind(process.stdout);
+      process.stdout.write = (...args) => {
+        setImmediate(() => write(...args));
+        return false;
+      };
       fs.fsyncSync = () => process.kill(process.pid, "SIGKILL");
       syncBuiltinESMExports();`;
     vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(preload)}`);
