@@ -341,6 +341,54 @@ const mixedFiles = {
   "src/lazy.ts": 'import os from "node:os";\nexport const cpus = () => os.cpus();\ncpus();',
 };
 
+const fsPackage = {
+  "node_modules/reader/package.json": '{"name":"reader","type":"module","main":"index.js"}',
+  "node_modules/reader/index.js":
+    'import { readFileSync } from "node:fs";\nexport const read = (path) => readFileSync(path);\n',
+};
+
+test("skips the chunk of a live builtin that only an installed package reads", async () => {
+  await withProject(
+    { ...fsPackage, "src/main.ts": 'import { read } from "reader";\nconsole.log(read("x"));' },
+    async (root) => {
+      const { logger, warnings } = capture();
+      vi.mocked(analyze).mockClear();
+      const result = await build(config(root, logger));
+      expect(JSON.stringify("output" in result && result.output)).toContain("readFileSync");
+      expect(warnings.join("\n")).not.toContain("VITE0033");
+      expect(analyze).not.toHaveBeenCalled();
+    },
+  );
+});
+
+test("reports the app's live builtin next to one an installed package reads", async () => {
+  await withProject(
+    { ...fsPackage, "src/main.ts": `import { read } from "reader";\n${liveFs}\nread("x");` },
+    async (root) => {
+      const { logger, warnings } = capture();
+      await build(config(root, logger));
+      const report = warnings.join("\n");
+      expect(report).toContain("src/main.ts:2:");
+      expect(report).not.toContain("node_modules/reader");
+    },
+  );
+});
+
+test("reports a live builtin when the project itself is inside node_modules", async () => {
+  await withProject(
+    {
+      "node_modules/app/package.json": '{"type":"module"}',
+      "node_modules/app/index.html": '<script type="module" src="/src/main.ts"></script>\n',
+      "node_modules/app/src/main.ts": liveFs,
+    },
+    async (root) => {
+      const { logger, warnings } = capture();
+      await build(config(join(root, "node_modules/app"), logger));
+      expect(warnings.join("\n")).toContain("src/main.ts:1:");
+    },
+  );
+});
+
 test("analyzes only the chunk statements that built-in imports map to", async () => {
   await withProject(mixedFiles, async (root) => {
     const { logger, warnings } = capture();

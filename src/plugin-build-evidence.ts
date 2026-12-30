@@ -22,6 +22,33 @@ function isBrowserStub(id: string) {
   return id === BROWSER_STUB || id.startsWith(`${BROWSER_STUB}:`);
 }
 
+/** The modules of each chunk that import a browser stub, with the ids they import. */
+export function browserStubImporters(
+  graph: Graph,
+  bundle: Bundle,
+  resolutions: ReadonlyMap<string, string> | undefined,
+) {
+  const importers = new Map<string, Map<string, readonly string[]>>();
+  const stubImporters = new Set<string>();
+  for (const [key, resolvedId] of resolutions ?? [])
+    if (isBrowserStub(resolvedId)) stubImporters.add(key.slice(0, key.indexOf("\0")));
+  const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
+  if (!stubImporters.size || !chunks.some((chunk) => chunk.moduleIds.some(isBrowserStub)))
+    return importers;
+  for (const chunk of chunks) {
+    const candidates = new Map<string, readonly string[]>();
+    for (const moduleId of chunk.moduleIds) {
+      if (!stubImporters.has(moduleId)) continue;
+      if (!isAbsolute(moduleId) || !/\.[cm]?[jt]sx?$/.test(moduleId)) continue;
+      const info = graph.getModuleInfo(moduleId);
+      const imports = info ? [...info.importedIds, ...info.dynamicallyImportedIds] : [];
+      if (imports.some(isBrowserStub)) candidates.set(moduleId, imports);
+    }
+    if (candidates.size) importers.set(chunk.fileName, candidates);
+  }
+  return importers;
+}
+
 export function collectBuildEnvironment(
   graph: Graph,
   output: Output,
@@ -30,6 +57,7 @@ export function collectBuildEnvironment(
   name: string,
   privateMaps: boolean,
   resolutions: ReadonlyMap<string, string> | undefined,
+  importers: ReturnType<typeof browserStubImporters>,
 ) {
   const id = (file: string) => {
     if (!isAbsolute(file)) return file;
@@ -45,9 +73,6 @@ export function collectBuildEnvironment(
     browserStubReads: [],
   };
   const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
-  const stubImporters = new Set<string>();
-  for (const [key, resolvedId] of resolutions ?? [])
-    if (isBrowserStub(resolvedId)) stubImporters.add(key.slice(0, key.indexOf("\0")));
   const stubChunks = new Map(
     chunks.flatMap((chunk) => {
       const stubs = chunk.moduleIds.filter(isBrowserStub);
@@ -57,23 +82,16 @@ export function collectBuildEnvironment(
   const outputDir = output.dir ?? dirname(output.file ?? resolve(root, "dist/index.js"));
   const missingMapIds = new Set<string>();
   for (const chunk of chunks) {
-    const candidates = new Map<string, readonly string[]>();
-    for (const moduleId of stubChunks.size ? chunk.moduleIds : []) {
-      if (!stubImporters.has(moduleId)) continue;
-      if (!isAbsolute(moduleId) || !/\.[cm]?[jt]sx?$/.test(moduleId)) continue;
-      const info = graph.getModuleInfo(moduleId);
-      const imports = info ? [...info.importedIds, ...info.dynamicallyImportedIds] : [];
-      if (imports.some(isBrowserStub)) candidates.set(moduleId, imports);
-    }
+    const candidates = importers.get(chunk.fileName);
     // Rolldown serializes and parses the whole map on the first read, so read it only for a candidate.
-    const map = candidates.size ? chunk.map : undefined;
+    const map = candidates ? chunk.map : undefined;
     const mapFile = chunk.sourcemapFileName ?? `${chunk.fileName}.map`;
     if (privateMaps) {
       if (chunk.sourcemapFileName) delete bundle[chunk.sourcemapFileName];
       chunk.sourcemapFileName = null;
       chunk.map = null;
     }
-    if (!candidates.size || !resolutions) continue;
+    if (!candidates || !resolutions) continue;
     if (!map) {
       for (const moduleId of candidates.keys()) missingMapIds.add(id(moduleId));
       continue;

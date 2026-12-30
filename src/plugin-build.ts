@@ -1,4 +1,4 @@
-import { relative } from "pathe";
+import { normalize, relative } from "pathe";
 import type { HookHandler, Plugin, ResolvedConfig, Rolldown, ViteBuilder } from "vite";
 import type { ViteDoctorSurfaceOptions } from "./plugin.js";
 import type { HostImportResolver } from "./core/internal/host-imports.js";
@@ -271,15 +271,38 @@ export async function generateBundle(
   const env = hookEnvironment(context);
   if (env?.config.consumer !== "client") return;
   const resolved = env.getTopLevelConfig();
-  const { collectBuildEnvironment } = await import("./plugin-build-evidence.js");
+  const privateMaps = state.privateMaps.delete(env) && output.sourcemap === "hidden";
+  const resolutions = state.stubResolutions.get(env);
+  const { browserStubImporters, collectBuildEnvironment } =
+    await import("./plugin-build-evidence.js");
+  const importers = browserStubImporters(context, bundle, resolutions);
+  // Doctor scans an installed package only when a Nuxt module source or the root points into it.
+  const installed = new Set(
+    [...importers.values()].flatMap((modules) =>
+      [...modules.keys()].filter((id) => id.includes("/node_modules/")),
+    ),
+  );
+  if (installed.size) {
+    const { buildEvidenceFiles } = await import("./plugin-run.js");
+    const files = await buildEvidenceFiles(
+      surfaceRunInput(resolved, options),
+      surfaceExtensions(resolved, options),
+    );
+    for (const [chunk, modules] of importers) {
+      for (const id of modules.keys())
+        if (installed.has(id) && !files.has(normalize(id))) modules.delete(id);
+      if (!modules.size) importers.delete(chunk);
+    }
+  }
   const { environment, missingMapIds } = collectBuildEnvironment(
     context,
     output,
     bundle,
     resolved.root,
     env.name,
-    state.privateMaps.delete(env) && output.sourcemap === "hidden",
-    state.stubResolutions.get(env),
+    privateMaps,
+    resolutions,
+    importers,
   );
   if (!environment.browserStubReads.length && !missingMapIds.size) return;
 
