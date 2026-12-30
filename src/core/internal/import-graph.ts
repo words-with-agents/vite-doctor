@@ -270,35 +270,49 @@ export function computeSccs<T>(nodes: Iterable<T>, successorsOf: (node: T) => It
   const indices = new Map<T, number>();
   const lowlinks = new Map<T, number>();
   const components: T[][] = [];
-  const strongConnect = (node: T) => {
+  // An explicit call stack: recursing once per file overflows on an import chain of a few thousand files.
+  const frames: { node: T; successors: Iterator<T> }[] = [];
+  const enter = (node: T) => {
     indices.set(node, index);
     lowlinks.set(node, index);
     index++;
     stack.push(node);
     onStack.add(node);
-    for (const next of successorsOf(node)) {
-      if (!indices.has(next)) {
-        strongConnect(next);
-        // strongConnect set both lowlinks on entry.
-        lowlinks.set(node, Math.min(lowlinks.get(node)!, lowlinks.get(next)!));
-      } else if (onStack.has(next)) {
-        // `next` was entered, so it has an index, and so does `node`'s lowlink.
-        lowlinks.set(node, Math.min(lowlinks.get(node)!, indices.get(next)!));
+    frames.push({ node, successors: successorsOf(node)[Symbol.iterator]() });
+  };
+  for (const root of nodes) {
+    if (indices.has(root)) continue;
+    enter(root);
+    for (let frame = frames.at(-1); frame; frame = frames.at(-1)) {
+      const { node } = frame;
+      const step = frame.successors.next();
+      if (!step.done) {
+        if (!indices.has(step.value)) enter(step.value);
+        else if (onStack.has(step.value)) {
+          // `step.value` was entered, so it has an index, and so does `node`'s lowlink.
+          lowlinks.set(node, Math.min(lowlinks.get(node)!, indices.get(step.value)!));
+        }
+        continue;
+      }
+      frames.pop();
+      if (lowlinks.get(node) === indices.get(node)) {
+        const component: T[] = [];
+        let next: T | undefined;
+        do {
+          next = stack.pop();
+          if (next === undefined) break;
+          onStack.delete(next);
+          component.push(next);
+        } while (next !== node);
+        components.push(component);
+      }
+      const caller = frames.at(-1);
+      // `enter` set both lowlinks.
+      if (caller) {
+        lowlinks.set(caller.node, Math.min(lowlinks.get(caller.node)!, lowlinks.get(node)!));
       }
     }
-    if (lowlinks.get(node) === indices.get(node)) {
-      const component: T[] = [];
-      let next: T | undefined;
-      do {
-        next = stack.pop();
-        if (next === undefined) break;
-        onStack.delete(next);
-        component.push(next);
-      } while (next !== node);
-      components.push(component);
-    }
-  };
-  for (const node of nodes) if (!indices.has(node)) strongConnect(node);
+  }
   return components;
 }
 
