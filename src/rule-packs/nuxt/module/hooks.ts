@@ -3,7 +3,6 @@ import { getCallSites } from "node:util";
 import { getLayerDirectories, resolveIgnorePatterns } from "nuxt/kit";
 import type { Nuxt, NuxtApp, NuxtPage, TSReference } from "nuxt/schema";
 import { isAbsolute, join, relative, resolve } from "pathe";
-import { resolveAlias as resolveNitroAlias } from "pathe/utils";
 import { parse } from "semver";
 import type { DoctorConfig } from "../../../core/index.js";
 import { nuxtAppInputSignature } from "../../../core/internal/nuxt-app-inputs.js";
@@ -23,6 +22,7 @@ import { captureCssRegistrationInputs } from "./css-evidence.js";
 import {
   captureNitroAutoImports,
   createNitroRegistrationResolver,
+  nitroAliasResolver,
   nitroTaskEvidencePlugin,
 } from "./nitro.js";
 import {
@@ -183,6 +183,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
     (!nitro.options.baseURL || nitro.options.baseURL === "/") &&
     !hasConfiguredRoutes &&
     (!nitro.options.dev || !toArray(nitro.options.devHandlers).length);
+  const resolveNitroAlias = nitroAliasResolver(nitro.options.alias);
   const handlerDirectories = new Set<string>();
   evidence.resolvedServerHandlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
     .filter((handler): handler is NitroHandler => {
@@ -194,7 +195,7 @@ async function captureNitroHandlers(state: SetupState, nitro: NitroInstanceView)
       );
     })
     .map((handler) => {
-      const path = resolveNitroAlias(handler.handler, nitro.options.alias ?? {});
+      const path = resolveNitroAlias(handler.handler);
       const file = evidence.resolveNitroRegistration?.(path);
       if (!file && isAbsolute(path)) evidence.nitroHandlerResolutionIncomplete = true;
       const source = relative(nuxt.options.rootDir, file ?? handler.handler);

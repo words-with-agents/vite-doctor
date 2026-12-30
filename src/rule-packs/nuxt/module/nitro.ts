@@ -5,7 +5,7 @@ import { createIsIgnored } from "nuxt/kit";
 import type { Nuxt } from "nuxt/schema";
 import type { Expression } from "oxc-parser";
 import { isAbsolute, join, normalize, resolve } from "pathe";
-import { resolveAlias as resolveNitroAlias } from "pathe/utils";
+import { normalizeAliases, resolveAlias } from "pathe/utils";
 import type { Import } from "unimport";
 import type { NuxtDoctorManifest } from "../../../core/index.js";
 import {
@@ -26,6 +26,12 @@ import type {
   PatternList,
 } from "./evidence.js";
 import { toArray } from "./shared.js";
+
+/** Pathe normalizes unmarked aliases on every call, which is quadratic, so share one copy per capture. */
+export function nitroAliasResolver(aliases: Record<string, string> = {}) {
+  let normalized: Record<string, string> | undefined;
+  return (path: string) => resolveAlias(path, (normalized ??= normalizeAliases(aliases)));
+}
 
 // `unimport` is Nitro 2's auto-import context; Nitro 3 has none.
 function isNitroUnimport(value: unknown): value is NitroUnimport {
@@ -63,9 +69,10 @@ export async function captureNitroAutoImports(
           ?.filter((entry) => !entry.type)
           .map((entry) => [entry.as ?? entry.name, entry]),
       );
+  const resolveNitroAlias = nitroAliasResolver(nitro.options.alias);
   evidence.nitroAutoImports = normalizeAutoImports([...map.values()]).map((entry) => ({
     ...entry,
-    from: resolveNitroAlias(entry.from, nitro.options.alias ?? {}),
+    from: resolveNitroAlias(entry.from),
   }));
   if (!enabled) return evidence;
   const nitroPackage = resolveRuntimeGraph(root, "nuxt").packages.nitro?.packageJsonPath;
@@ -209,6 +216,7 @@ export function nitroPluginEvidence(
   "nitroPlugins" | "nitroVirtualPluginMounts" | "nitroRegistrationResolutionIncomplete"
 > {
   let incomplete = evidence.nitroHandlerResolutionIncomplete;
+  const resolveNitroAlias = nitroAliasResolver(options.alias);
   const files: string[] = [];
   const assessments: NonNullable<NuxtDoctorManifest["nitroVirtualPluginMounts"]> =
     Object.create(null);
@@ -233,7 +241,7 @@ export function nitroPluginEvidence(
     if (key !== undefined && (nitro2 ? resolved.has(key) : Object.hasOwn(virtual, key))) {
       assessments[id] = assessVirtualPlugin(id, nitro2 ? resolved.get(key) : virtual[key]);
     } else {
-      const path = resolveNitroAlias(id, options.alias ?? {});
+      const path = resolveNitroAlias(id);
       const file = evidence.resolveNitroRegistration?.(path);
       if (!file && isAbsolute(path)) incomplete = true;
       files.push(file ?? resolve(rootDir, id));
