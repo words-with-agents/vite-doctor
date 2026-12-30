@@ -46,4 +46,17 @@ jobs:
       - name: Pack preview tarball
         run: pnpm pack --pack-destination "$RUNNER_TEMP/vite-doctor-preview"
       - name: Publish preview tarball
-        run: pnpm exec pkg-pr-new publish "$RUNNER_TEMP/vite-doctor-preview/"*.tgz --pnpm --bin --packageManager=pnpm
+        shell: bash
+        env:
+          PREVIEW_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          log="$RUNNER_TEMP/preview-publish.log"
+          if pnpm exec pkg-pr-new publish "$RUNNER_TEMP/vite-doctor-preview/"*.tgz --pnpm --bin --packageManager=pnpm 2>&1 | tee "$log"; then
+            exit 0
+          fi
+
+          # A previous attempt can store the immutable package before the service returns an error.
+          grep -F 'Publishing failed (409):' "$log" | grep -F "Package already exists for vite-doctor@$PREVIEW_SHA. Commit previews are immutable."
+          url="https://pkg.pr.new/$GITHUB_REPOSITORY/vite-doctor@$PREVIEW_SHA"
+          curl -fsSL --max-time 60 "$url" | tar -xzO package/package.json | jq -e '.name == "vite-doctor"'
+          echo "Reusing published preview at $url"
