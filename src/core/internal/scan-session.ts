@@ -456,7 +456,9 @@ function mergeDoctorConfig(defaults: DoctorConfig, config: DoctorConfig = {}): D
 }
 
 export function resolveProjectDoctorConfig(
-  project: ProjectInfo,
+  project: Pick<ProjectInfo, "framework"> & {
+    nuxt?: Pick<NonNullable<ProjectInfo["nuxt"]>, "doctorConfig">;
+  },
   config?: DoctorConfig,
 ): DoctorConfig {
   const defaults =
