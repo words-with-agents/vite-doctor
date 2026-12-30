@@ -301,10 +301,6 @@ export function unusedConfigSuppressionEntries(
   return new ConfigSuppressions(root, config.suppressions).unused(diagnostics);
 }
 
-export function matchesSuppressionFile(relativePath: string, pattern: string): boolean {
-  return globMatcher(pattern)(relativePath);
-}
-
 export function canMatchBroadConfigSuppression(ruleId: string): boolean {
   return ruleId !== "doctor/config/unused-suppression" && !ruleId.startsWith("doctor/inline/");
 }
