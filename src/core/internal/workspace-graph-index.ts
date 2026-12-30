@@ -31,13 +31,11 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
   const byRelativePath = new Map(session.facts.map((fact) => [fact.relativePath, fact.fileId]));
   const resolved = new Map<string, number | undefined>();
   const directories = new Map<string, string>();
-  const aliasKeys = new WeakMap<Record<string, string>, string[]>();
   const aliasesByRoot = new Map<string, PathLookup>();
   const tsconfigs = {
     paths: new Map<string, PathLookup>(),
     extended: new Map<string, ts.ExtendedConfigCacheEntry>(),
   };
-  const manifestAliases = new WeakMap<Record<string, string>, Array<[string, string]>>();
   let packageDeps: PackageDependencyFacts | undefined;
 
   const firstMatch = (bases: string[]): number | undefined => {
@@ -113,14 +111,12 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
       if (!project || !manifest?.isCurrent) return undefined;
       if (from.sourceKind === "layer" && project.nuxt?.localLayerAliases !== false)
         return undefined;
-      let aliases = manifestAliases.get(manifest.aliases);
-      if (!aliases) {
-        aliases = Object.entries(manifest.aliases).sort(
-          ([left], [right]) => right.length - left.length,
-        );
-        manifestAliases.set(manifest.aliases, aliases);
-      }
-      const target = sourcePath(specifier, aliases, project.root);
+      const alias = longestAlias(manifest.aliases, specifier, (key) => !!manifest.aliases[key]);
+      const target = sourcePath(
+        specifier,
+        alias === undefined ? [] : [[alias, manifest.aliases[alias]]],
+        project.root,
+      );
       return target ? resolveFile(target) : undefined;
     },
     resolveImport(from, specifier) {
@@ -129,12 +125,7 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
       if (project && nuxt && !specifier.startsWith(".")) {
         const aliases = nuxt.manifest?.aliases;
         if (aliases) {
-          let keys = aliasKeys.get(aliases);
-          if (!keys) {
-            keys = Object.keys(aliases).sort((left, right) => right.length - left.length);
-            aliasKeys.set(aliases, keys);
-          }
-          const alias = keys.find((key) => specifier === key || specifier.startsWith(`${key}/`));
+          const alias = longestAlias(aliases, specifier);
           if (alias && !["~", "@", "~~", "@@"].includes(alias))
             return resolveFile(
               resolve(project.root, aliases[alias], specifier.slice(alias.length + 1)),
@@ -176,6 +167,21 @@ export function createGraphIndex(session: ScanSession, fs: RuleFileSystem): Grap
       return packageDeps;
     },
   };
+}
+
+/** An alias matches a whole specifier or a prefix of it that ends before a `/`. */
+function longestAlias(
+  aliases: Record<string, string>,
+  specifier: string,
+  accepts: (alias: string) => boolean = () => true,
+): string | undefined {
+  let end = specifier.length;
+  do {
+    const prefix = specifier.slice(0, end);
+    if (Object.hasOwn(aliases, prefix) && accepts(prefix)) return prefix;
+    end = specifier.lastIndexOf("/", end - 1);
+  } while (end > 0);
+  return undefined;
 }
 
 export function createVirtualRoots(
