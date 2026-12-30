@@ -58,6 +58,20 @@ const storedPaths = (root: string) =>
 // exercise the signature precheck wait past that window first.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
+test("keeps the File Facts of every file when they fill several pieces of the store", async () => {
+  const calls = Array.from({ length: 5000 }, (_, index) => `call${index}();`).join("\n");
+  const large = Object.fromEntries(
+    Array.from({ length: 20 }, (_, index) => [`src/large${index}.ts`, `${calls}\nexport {};\n`]),
+  );
+  await withProject(async (root) => {
+    await runDoctor(options(root));
+    expect(statSync(storePath(root)).size).toBeGreaterThan(2 << 20);
+    const { index, facts } = readStoreFile(storePath(root));
+    expect(Object.keys(facts)).toEqual(Object.keys(index.files));
+    expect(facts[join(root, "src/large19.ts")].calls).toHaveLength(5000);
+  }, large);
+});
+
 test("warm graph-only runs report missing reasons without reading source files", async () => {
   const extraFiles = {
     "src/reasonless.ts": "// doctor-disable-next-line *\nexport const reasonless = true;\n",

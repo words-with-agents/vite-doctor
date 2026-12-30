@@ -31,10 +31,11 @@ export interface AtomicWriteOptions {
  * The data goes to a new sibling file (exclusive create, unique name), is flushed to disk, and
  * is renamed over `path`. The sibling is removed whenever the rename does not happen.
  * Returns the stats of the file written, or `undefined` when `shouldReplace` declined.
+ * Data given in pieces is written piece by piece, so a large file never sits in memory whole.
  */
 export function writeFileAtomic(
   path: string,
-  data: string,
+  data: string | Iterable<string>,
   options: AtomicWriteOptions = {},
 ): Stats | undefined {
   const sibling = openSibling(path, options);
@@ -76,8 +77,13 @@ function openSibling(path: string, { mode }: AtomicWriteOptions): Sibling {
   return { path: temporary, fd: openSync(temporary, "wx", mode), renamed: false };
 }
 
-function writeSibling({ fd }: Sibling, data: string, { fs, mode }: AtomicWriteOptions): void {
-  (fs?.writeFileSync ?? writeFileSync)(fd, data);
+function writeSibling(
+  { fd }: Sibling,
+  data: string | Iterable<string>,
+  { fs, mode }: AtomicWriteOptions,
+): void {
+  const write = fs?.writeFileSync ?? writeFileSync;
+  for (const piece of typeof data === "string" ? [data] : data) write(fd, piece);
   if (mode !== undefined) fchmodSync(fd, mode);
 }
 

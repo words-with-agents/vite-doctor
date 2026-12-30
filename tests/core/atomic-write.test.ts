@@ -24,6 +24,15 @@ test("replaces the file and returns the stats of what it wrote", () => {
   });
 });
 
+test("writes data given in pieces in order", () => {
+  withDirectory((dir) => {
+    const file = join(dir, "state.json");
+    writeFileAtomic(file, ["é", "", "new"]);
+    expect(readFileSync(file, "utf8")).toBe("énew");
+    expect(readdirSync(dir)).toEqual(["state.json"]);
+  });
+});
+
 test.skipIf(process.platform === "win32")("sets the mode exactly, past the umask", () => {
   withDirectory((dir) => {
     const file = join(dir, "state.json");

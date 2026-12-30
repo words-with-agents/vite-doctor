@@ -8,8 +8,12 @@ import type {
 } from "./core/index.js";
 import { sessionAutoImportBundles } from "./core/internal/auto-import-edges.js";
 import { componentUsageGraph } from "./core/internal/component-inventory.js";
-import { parseSourceFiles } from "./core/internal/facts.js";
-import { createScanSession, type ScanSession } from "./core/internal/scan-session.js";
+import { parseSourceFiles, sourceFacts } from "./core/internal/facts.js";
+import {
+  createScanSession,
+  persistScanCache,
+  type ScanSession,
+} from "./core/internal/scan-session.js";
 import { importGraphInventory } from "./core/internal/workspace-graph.js";
 import type { MetadataReportFormat } from "./cli-options.js";
 import { viteDoctorRunOptions } from "./doctor.js";
@@ -108,6 +112,10 @@ export async function createInventoryReport(
 ): Promise<InventoryReport> {
   const session = await createScanSession(await viteDoctorRunOptions(options));
   await parseSourceFiles(session);
+  session.facts = await sourceFacts(session);
+  // A store that exists holds Rule results this run did not check, and rewriting it for a few edited
+  // files costs more than parsing them again.
+  if (!session.cache.hasStore()) persistScanCache(session);
   const graph = await importGraphInventory(session);
   const components = await componentUsageGraph(session);
   const registrations = nuxtRegistrations(session.project.nuxt);

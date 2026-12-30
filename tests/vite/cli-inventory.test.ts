@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -186,6 +187,33 @@ test(
         "",
       ].join("\n"),
     );
+  },
+  timeout,
+);
+
+test(
+  "stores the first run's File Facts and leaves an existing store alone",
+  async () => {
+    const cache = join(root, ".nuxt/cache/doctor");
+    const store = join(cache, "store.json");
+    const importer = join(root, "app/helpers/importsCart.ts");
+    const path = "app/composables/useCart.ts";
+    rmSync(cache, { recursive: true, force: true });
+    try {
+      const cold = await inventory(path, "--format", "json");
+      const written = readFileSync(store, "utf8");
+      expect(JSON.parse(written.slice(written.indexOf("\n") + 1))).toHaveProperty([
+        join(realpathSync(root), path),
+      ]);
+      expect(await inventory(path, "--format", "json")).toEqual(cold);
+
+      writeFileSync(importer, 'import { useCart } from "../composables/useCart";\nuseCart();\n');
+      const edited = await inventory(path, "--format", "json");
+      expect(JSON.parse(edited.stdout).file.importedBy).toEqual(["app/helpers/importsCart.ts"]);
+      expect(readFileSync(store, "utf8")).toBe(written);
+    } finally {
+      rmSync(importer, { force: true });
+    }
   },
   timeout,
 );

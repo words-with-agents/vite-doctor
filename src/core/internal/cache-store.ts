@@ -410,6 +410,11 @@ export class DoctorCache implements SourceInventoryMemo {
       this.dirty = true;
   }
 
+  /** Whether an earlier run of this build left a store to read. */
+  hasStore(): boolean {
+    return this.loaded !== undefined;
+  }
+
   runStats(): Readonly<CacheRunStats> {
     return this.stats;
   }
@@ -456,11 +461,11 @@ export class DoctorCache implements SourceInventoryMemo {
       // A retained run may report before this deferred write executes. Another Doctor process
       // can write a newer store in that gap; never replace it with this run's older snapshot.
       if (fileSignature(path) !== this.loadedStoreSignature) return;
-      const written = writeFileAtomic(path, `${index}\n${facts.text}`, { mode: 0o600 });
+      const written = writeFileAtomic(path, storePieces(index, facts.pieces), { mode: 0o600 });
       // A retained index is parsed back from what was written, so it shares nothing with this
       // run. The written inode's stats keep a store another writer renamed over it untrusted.
       const retained: unknown = residentStores ? JSON.parse(index) : undefined;
-      if (written && isStoreIndex(retained))
+      if (written && facts.text !== undefined && isStoreIndex(retained))
         retainStore(
           path,
           { index: retained, factsText: facts.text, facts: facts.parsed },
@@ -561,7 +566,12 @@ export class DoctorCache implements SourceInventoryMemo {
     };
   }
 
-  private factsSection(): { text: string; parsed?: Record<string, StoredFacts> } {
+  /** `text` is set only when it is already built or a retained store will keep it. */
+  private factsSection(): {
+    pieces: Iterable<string>;
+    text?: string;
+    parsed?: Record<string, StoredFacts>;
+  } {
     const paths = Object.keys(this.files);
     const loaded = this.loaded;
     if (
@@ -571,13 +581,19 @@ export class DoctorCache implements SourceInventoryMemo {
       paths.length === Object.keys(loaded.files).length &&
       paths.every((path) => loaded.files[path]?.hash === this.files[path].hash)
     )
-      return { text: this.loadedFactsText, parsed: this.loadedFacts };
+      return {
+        pieces: [this.loadedFactsText],
+        text: this.loadedFactsText,
+        parsed: this.loadedFacts,
+      };
     const facts: Record<string, StoredFacts> = {};
     for (const path of paths) {
       const stored = ownValue(this.facts, path) ?? ownValue(this.loadedFactsSection(), path);
       if (stored?.fileHash === this.files[path].hash) facts[path] = stored;
     }
-    return { text: serializeFacts(facts), parsed: facts };
+    if (!residentStores) return { pieces: factsPieces(facts) };
+    const text = serializeFacts(facts);
+    return { pieces: [text], text, parsed: facts };
   }
 
   private loadedFactsSection(): Record<string, StoredFacts> {
@@ -690,6 +706,27 @@ function serializeFacts(facts: Record<string, StoredFacts>): string {
     entries.push(`${JSON.stringify(path)}:${json}`);
   }
   return `{${entries.join(",")}}`;
+}
+
+const FACTS_PIECE_LENGTH = 1 << 20;
+
+/** The text `serializeFacts` gives, in pieces that are garbage once written. */
+function* factsPieces(facts: Record<string, StoredFacts>): Generator<string> {
+  let piece = "{";
+  let separator = "";
+  for (const [path, value] of Object.entries(facts)) {
+    piece += `${separator}${JSON.stringify(path)}:${JSON.stringify(value)}`;
+    separator = ",";
+    if (piece.length < FACTS_PIECE_LENGTH) continue;
+    yield piece;
+    piece = "";
+  }
+  yield `${piece}}`;
+}
+
+function* storePieces(index: string, facts: Iterable<string>): Generator<string> {
+  yield `${index}\n`;
+  yield* facts;
 }
 
 interface LoadedStore {
