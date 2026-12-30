@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -265,6 +266,27 @@ test(
       expect(existsSync(join(cache, "store.json"))).toBe(false);
       vi.unstubAllEnvs();
       expect((await inventory(path, "--format", "json")).stdout).toBe(complete.stdout);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(cache, { recursive: true, force: true });
+    }
+  },
+  timeout,
+);
+
+test(
+  "saves the parsed files when the reader closes the pipe early",
+  async () => {
+    const cache = join(root, ".nuxt/cache/doctor");
+    rmSync(cache, { recursive: true, force: true });
+    const preload = `process.stdout.write = () => {
+      process.stdout.destroy(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+      return false;
+    };`;
+    vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(preload)}`);
+    try {
+      expect((await inventory("--format", "json")).status).toBe(1);
+      expect(readdirSync(cache)).toEqual(["store.json"]);
     } finally {
       vi.unstubAllEnvs();
       rmSync(cache, { recursive: true, force: true });

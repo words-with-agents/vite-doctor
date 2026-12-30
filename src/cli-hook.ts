@@ -160,6 +160,10 @@ async function answerHookEvent(
 ): Promise<HookReplyOptions | undefined> {
   if (event.event === "session-start") {
     await recordSessionStart(event, root, options);
+    // The host waits for this process to exit, so this run reads the cache but does not make the
+    // agent wait to create one: the hook's next check does. Unflushed writes are dropped.
+    const { deferStoreWrites } = await import("./core/internal/cache-store.js");
+    deferStoreWrites();
     const run = await doctor(["inventory", "--format", "text"], root, options.server);
     if (run.exitCode !== 0) throw new Error(run.stdout.trim() || "vite-doctor inventory failed");
     return { context: run.stdout.trimEnd() };
