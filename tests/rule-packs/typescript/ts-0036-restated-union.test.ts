@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { dirname, join } from "pathe";
 import { describe, expect, test } from "vite-plus/test";
 import { runProjectFixture } from "../../../src/core/testkit.js";
+import { runViteDoctor } from "../../../src/doctor.js";
 import { noRestatedUnion } from "../../../src/rule-packs/typescript/index.js";
 
 const roles = `export type Role = "admin" | "editor" | "viewer"`;
@@ -274,6 +277,73 @@ describe("TS0036", () => {
   ])("stays silent on %s", async (_name, extra) => {
     expect(await reports({ "src/roles.ts": roles, ...extra })).toEqual([]);
   });
+});
+
+describe("TS0036 in a scoped run", () => {
+  const files = {
+    "package.json": JSON.stringify({
+      type: "module",
+      devDependencies: { vite: "^7.0.0", typescript: "^5.9.0" },
+    }),
+    "src/a.ts": `export type Alpha = "admin" | "editor" | "viewer"`,
+    "src/menu.ts": `import type { Zeta } from "./z"\nimport type { Alpha } from "./a"\nexport const options = ["admin", "editor", "viewer"]`,
+    "src/other.ts": `import type { Alpha } from "./a"\nexport const alphas = ["admin", "editor", "viewer"]`,
+    // The exact match in z.ts decides that this list did not drift from Wide.
+    "src/drift.ts": `import type { Wide } from "./wide"\nimport type { Five } from "./z"\nexport const wide = ["a", "b", "c", "d", "e"]`,
+    "src/wide.ts": `export type Wide = "a" | "b" | "c" | "d" | "e" | "f"`,
+    "src/z.ts": `export type Zeta = "admin" | "editor" | "viewer"\nexport type Five = "a" | "b" | "c" | "d" | "e"`,
+    "src/barrel.ts": `export type { Alpha } from "./a"`,
+    "src/suppressed.ts": `import type { Alpha } from "./a"\n// doctor-disable-next-line typescript/evidence/no-restated-union -- fixed by the API\nexport const alphas = ["admin", "editor", "viewer"]`,
+    "src/unrelated.ts": `export const unrelated = 1`,
+  };
+
+  test.each([
+    { affected: ["src/a.ts"], lists: ["menu", "other"], suppressed: ["suppressed"] },
+    { affected: ["src/menu.ts"], lists: ["menu"], suppressed: [] },
+    { affected: ["src/z.ts"], lists: ["drift", "menu"], suppressed: [] },
+    { affected: ["src/wide.ts"], lists: [], suppressed: [] },
+    { affected: ["src/drift.ts", "src/other.ts"], lists: ["drift", "other"], suppressed: [] },
+    { affected: ["src/suppressed.ts"], lists: [], suppressed: ["suppressed"] },
+    { affected: ["src/barrel.ts", "src/unrelated.ts"], lists: [], suppressed: [] },
+    { affected: [], lists: [], suppressed: [] },
+  ])(
+    "keeps the full run's findings that touch $affected",
+    async ({ affected, lists, suppressed }) => {
+      const root = mkdtempSync(join(tmpdir(), "doctor-restated-union-"));
+      try {
+        for (const [path, text] of Object.entries(files)) {
+          mkdirSync(dirname(join(root, path)), { recursive: true });
+          writeFileSync(join(root, path), text);
+        }
+        const options = {
+          root,
+          extends: "strict" as const,
+          rules: "typescript/evidence/no-restated-union",
+          cache: false,
+        };
+        const full = await runViteDoctor(options);
+        const scoped = await runViteDoctor({ ...options, affectedFiles: affected });
+        const touched = new Set(affected.map((file) => join(root, file)));
+        for (const [key, names] of [
+          ["diagnostics", lists],
+          ["suppressedDiagnostics", suppressed],
+        ] as const) {
+          expect(JSON.stringify(scoped[key])).toEqual(
+            JSON.stringify(
+              full[key]?.filter((item) =>
+                [item, ...(item.related ?? [])].some(({ file }) => touched.has(file)),
+              ),
+            ),
+          );
+          expect(scoped[key]?.map(({ file }) => file).toSorted()).toEqual(
+            names.map((name) => join(root, `src/${name}.ts`)),
+          );
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 const cli = fileURLToPath(new URL("../../../dist/cli.mjs", import.meta.url));

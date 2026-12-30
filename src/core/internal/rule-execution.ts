@@ -553,7 +553,7 @@ const reportedFiles = new WeakMap<RuleContext, ReadonlySet<string>>();
 /**
  * Whether the run keeps a workspace Rule's finding that is located only in `file`. A run limited to
  * changed files drops the others, so a Rule can skip the work behind them. A finding with a related
- * location in a changed file is kept, so a Rule that adds related locations cannot use this.
+ * location in a changed file is kept, so a Rule that adds related locations must check those too.
  */
 export function keepsFindingsIn(context: RuleContext, file: string): boolean {
   return reportedFiles.get(context)?.has(file) ?? true;
