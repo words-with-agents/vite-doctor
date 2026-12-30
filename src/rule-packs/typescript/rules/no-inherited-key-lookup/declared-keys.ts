@@ -10,6 +10,7 @@ import {
   type KeyKind,
   PROTOTYPE_NAMES,
   REF_FACTORIES,
+  remember,
 } from "./state.js";
 
 type MaybeNode = Node | null | undefined;
@@ -76,6 +77,20 @@ function dateInstance(state: InheritedKeyState, node: MaybeNode, depth = 0): boo
   return binding?.kind === "const" && dateInstance(state, binding.init, depth + 1);
 }
 
+function membersByName(declaration: NodeOf<"TSEnumDeclaration">) {
+  const members = new Map<unknown, NodeOf<"TSEnumMember">>();
+  for (const member of declaration.body.members) {
+    const name =
+      member.id.type === "Identifier"
+        ? member.id.name
+        : member.id.type === "Literal"
+          ? member.id.value
+          : undefined;
+    if (!members.has(name)) members.set(name, member);
+  }
+  return members;
+}
+
 // `Mode.Dark` where `enum Mode` in this file gives every member a literal value.
 export function enumMember(state: InheritedKeyState, node: Node): boolean {
   if (node.type !== "MemberExpression" || node.computed) return false;
@@ -83,14 +98,7 @@ export function enumMember(state: InheritedKeyState, node: Node): boolean {
   const binding = owner.type === "Identifier" ? state.evidence.binding(owner) : undefined;
   const declaration = binding?.kind === "other" ? state.evidence.parent(binding.node) : undefined;
   if (declaration?.type !== "TSEnumDeclaration") return false;
-  const member = declaration.body.members.find(
-    (item) =>
-      (item.id.type === "Identifier"
-        ? item.id.name
-        : item.id.type === "Literal"
-          ? item.id.value
-          : undefined) === node.property.name,
-  );
+  const member = remember(state.enumMembers, declaration, membersByName).get(node.property.name);
   const initializer = member?.initializer;
   return (
     !!member &&
@@ -110,13 +118,23 @@ export function definedKey(state: InheritedKeyState, record: Node, key: Node): b
   const init = binding?.kind === "const" ? expression(binding.init, true) : undefined;
   return (
     init?.type === "ObjectExpression" &&
-    init.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        property.computed &&
-        sameStableValue(state, property.key, key),
-    )
+    !!remember(state.memberKeys, init, computedMemberKeys)
+      .get(key.property.name)
+      ?.some((defined) => sameStableValue(state, defined, key))
   );
+}
+
+function computedMemberKeys(table: NodeOf<"ObjectExpression">) {
+  const keys = new Map<string, Node[]>();
+  for (const property of table.properties) {
+    if (property.type !== "Property" || !property.computed) continue;
+    const key = expression(property.key, true);
+    if (key.type !== "MemberExpression" || key.computed) continue;
+    const found = keys.get(key.property.name);
+    if (found) found.push(key);
+    else keys.set(key.property.name, [key]);
+  }
+  return keys;
 }
 
 // `{ ... } as const satisfies Record<AppealFormError["code"], V>`: the key type the table lists.

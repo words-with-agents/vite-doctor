@@ -51,6 +51,10 @@ export const noInheritedKeyLookup = createRule({
           evidence: createLocalEvidence(node),
           types: new Map(),
           lookups: [],
+          nullPrototypes: new Map(),
+          literalKeys: new Map(),
+          memberKeys: new Map(),
+          enumMembers: new Map(),
           // Boundary: core types the SFC descriptor loosely.
           template: (
             (ctx.sfc ?? ctx.file.sfc)?.descriptor as

@@ -29,6 +29,7 @@ import {
   OWN_KEY_SOURCES,
   PICK_METHODS,
   PROTOTYPE_NAMES,
+  remember,
 } from "./state.js";
 import { isFunctionNode } from "../shared.js";
 
@@ -92,11 +93,13 @@ export function literalKeys(
   }
   return (
     value?.type === "ObjectExpression" &&
-    value.properties.every((property) => {
-      if (property.type !== "Property" || property.computed) return false;
-      const name = propertyName(property);
-      return name !== undefined && !PROTOTYPE_NAMES.includes(name);
-    })
+    remember(state.literalKeys, value, (table) =>
+      table.properties.every((property) => {
+        if (property.type !== "Property" || property.computed) return false;
+        const name = propertyName(property);
+        return name !== undefined && !PROTOTYPE_NAMES.includes(name);
+      }),
+    )
   );
 }
 
