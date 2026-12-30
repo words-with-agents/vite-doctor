@@ -38,7 +38,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm release:check
+      - run: pnpm build
+      - name: Check that the build leaves package.json as committed
+        run: git diff --exit-code -- package.json
+      - run: pnpm release:source
 
   docs:
     runs-on: ubuntu-latest
@@ -57,9 +60,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: Check that the build leaves package.json as committed
-        run: git diff --exit-code -- package.json
+      # The packed CLI check builds dist for the docs while the rule tests run.
+      - run: pnpm release:package
       - name: Check changed library code with Vite Doctor Strict
         if: github.event_name == 'pull_request' && github.event.action != 'closed'
         run: |
