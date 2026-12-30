@@ -29,6 +29,7 @@ export type ObjectMember = Extract<
 >;
 
 export function isNode(value: unknown): value is Node {
+  // SAFETY: After the non-null object check, an absent type reads as undefined and fails typeof.
   return (
     typeof value === "object" &&
     value !== null &&
