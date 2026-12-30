@@ -157,7 +157,8 @@ function loadTypeProject(
     getSourceFile(file, target) {
       const text = readFile(file);
       if (text === undefined) return undefined;
-      if (!file.endsWith(".vue")) return importsSourceFile(ts, file, text, target);
+      if (!file.endsWith(".vue"))
+        return trimSourceFile(ts, ts.createSourceFile(file, text, target), target);
       return vueSourceFile(ts, file, text, target, scriptSources);
     },
   };
@@ -181,33 +182,36 @@ function loadTypeProject(
 }
 
 /**
- * A source with only the syntax that decides which files a program loads. The program keeps every
- * source until it is complete, and full syntax trees of all dependencies can fill the heap.
+ * A TypeScript file with only the statements that load other files. The program keeps every source
+ * until it is complete, and the full syntax trees of all dependencies can fill the heap.
  */
-function importsSourceFile(
+function trimSourceFile(
   typescript: typeof ts,
-  file: string,
-  text: string,
+  source: ts.SourceFile,
   target: ts.ScriptTarget | ts.CreateSourceFileOptions,
-  scriptKind?: ts.ScriptKind,
 ): ts.SourceFile {
-  const source = typescript.createSourceFile(file, text, target, false, scriptKind);
-  // TypeScript also loads `require` calls and JSDoc imports of JavaScript files.
-  const isJavaScript = source.flags & typescript.NodeFlags.JavaScriptFile;
-  if (!source.statements.length || isJavaScript) return source;
-  // Leading comments hold the reference directives and JSX pragmas.
-  const kept = [text.slice(0, source.statements[0].getStart(source))];
-  if (typescript.isExternalModule(source)) kept.push("export {}");
-  for (const statement of source.statements) {
-    const code = text.slice(statement.getStart(source), statement.end);
-    if (
+  const { fileName, statements, text } = source;
+  // JSX and JavaScript files also load files through syntax inside other statements.
+  if (!/\.[cm]?ts$/.test(fileName)) return source;
+  // A cut statement can parse differently after syntax errors. Only trim when TypeScript confirms a clean parse.
+  if (
+    !("parseDiagnostics" in source) ||
+    !Array.isArray(source.parseDiagnostics) ||
+    source.parseDiagnostics.length !== 0
+  )
+    return source;
+  const kept = statements.filter(
+    (statement) =>
       typescript.isExportDeclaration(statement) ||
       typescript.isModuleDeclaration(statement) ||
-      /\bimport\b/.test(code)
-    )
-      kept.push(code);
-  }
-  return typescript.createSourceFile(file, kept.join("\n;"), target, false, scriptKind);
+      /\bimport\b/.test(text.slice(statement.pos, statement.end)),
+  );
+  if (kept.length === statements.length) return source;
+  // Leading comments hold the reference directives.
+  const parts = [text.slice(0, statements[0].getStart(source))];
+  if (typescript.isExternalModule(source)) parts.push("export {}");
+  for (const statement of kept) parts.push(text.slice(statement.getStart(source), statement.end));
+  return typescript.createSourceFile(fileName, parts.join("\n;"), target);
 }
 
 /** The script blocks of a Vue SFC as one TypeScript source, so its imports and types resolve. */
@@ -236,11 +240,11 @@ function vueSourceFile(
   if (typeof generic === "string" && generic)
     script.push(`type __DoctorSfcGeneric<${generic}> = never;`);
   const jsx = blocks.some((block) => block?.lang === "tsx" || block?.lang === "jsx");
-  return importsSourceFile(
-    typescript,
+  return typescript.createSourceFile(
     file,
     script.join("\n"),
     target,
+    false,
     jsx ? typescript.ScriptKind.TSX : typescript.ScriptKind.TS,
   );
 }
