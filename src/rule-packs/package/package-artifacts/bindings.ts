@@ -1,12 +1,14 @@
 import {
+  childNodes,
   isUndefined,
+  patternNames,
   unwrapExpression,
   PARENS,
   type Node,
   type NodeOf,
 } from "../../../core/ast.js";
+import { memoEntry } from "../../../core/internal/request-values-bindings.js";
 import {
-  treeHas,
   isWithin,
   isFunctionLike,
   isFunctionExpression,
@@ -263,50 +265,78 @@ export function shadowsName(node: Node, identifier: string): boolean {
     )
       continue;
     const program = scope.type === "Program";
-    if (
-      treeHas(
-        scope,
-        (child) => child !== scope && declaresName(child, identifier, node, program),
-        (child) =>
-          child === scope ||
-          !(child.type === "TSModuleBlock" || isFunctionLike(child) || isClass(child)),
-      )
-    )
+    const declarations = scopeDeclarations(scope).get(identifier);
+    if (declarations?.some((child) => declarationShadows(child, identifier, node, program)))
       return true;
   }
   return false;
 }
 
-/** Whether `child`, a node in the scope that holds `node`, declares a value named `identifier`. */
-function declaresName(child: Node, identifier: string, node: Node, program: boolean): boolean {
-  return (
-    (child.type === "VariableDeclarator" &&
-      binds(child.id, identifier) &&
-      bindingContains(child, node) &&
-      !(
-        (identifier === "require" || identifier === "module") &&
-        program &&
-        !child.init &&
-        isVarDeclarator(child)
-      ) &&
-      !(child.parent?.type === "VariableDeclaration" && child.parent.declare)) ||
-    ((child.type === "FunctionDeclaration" ||
-      child.type === "TSDeclareFunction" ||
-      child.type === "ClassDeclaration") &&
-      !child.declare &&
-      child.id?.name === identifier &&
-      isWithin(node, child.parent)) ||
-    ((child.type === "ImportDefaultSpecifier" || child.type === "ImportNamespaceSpecifier") &&
-      !inTypeOnlyImport(child) &&
-      child.local.name === identifier) ||
-    (child.type === "ImportSpecifier" &&
-      child.importKind !== "type" &&
-      !inTypeOnlyImport(child) &&
-      child.local.name === identifier) ||
-    (child.type === "TSImportEqualsDeclaration" &&
-      child.importKind !== "type" &&
-      child.id.name === identifier)
-  );
+const declarationsByScope = new WeakMap<Node, Map<string, Node[]>>();
+
+/** The value declarations below `scope`, outside nested functions, classes and namespaces, by name. */
+function scopeDeclarations(scope: Node): Map<string, Node[]> {
+  return memoEntry(declarationsByScope, scope, () => readDeclarations(scope));
+}
+
+function readDeclarations(scope: Node): Map<string, Node[]> {
+  const declarations = new Map<string, Node[]>();
+  const stack = childNodes(scope);
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    for (const name of declaredNames(node)) memoEntry(declarations, name, () => []).push(node);
+    if (node.type === "TSModuleBlock" || isFunctionLike(node) || isClass(node)) continue;
+    for (const child of childNodes(node)) stack.push(child);
+  }
+  return declarations;
+}
+
+function declaredNames(node: Node): string[] {
+  switch (node.type) {
+    case "VariableDeclarator":
+      return node.parent?.type === "VariableDeclaration" && node.parent.declare
+        ? []
+        : patternNames(node.id);
+    case "FunctionDeclaration":
+    case "TSDeclareFunction":
+    case "ClassDeclaration":
+      return node.declare || !node.id ? [] : [node.id.name];
+    case "ImportDefaultSpecifier":
+    case "ImportNamespaceSpecifier":
+      return inTypeOnlyImport(node) ? [] : [node.local.name];
+    case "ImportSpecifier":
+      return node.importKind === "type" || inTypeOnlyImport(node) ? [] : [node.local.name];
+    case "TSImportEqualsDeclaration":
+      return node.importKind === "type" ? [] : [node.id.name];
+    default:
+      return [];
+  }
+}
+
+/** Whether `declaration`, which declares `identifier`, is in scope at `node`. */
+function declarationShadows(
+  declaration: Node,
+  identifier: string,
+  node: Node,
+  program: boolean,
+): boolean {
+  switch (declaration.type) {
+    case "VariableDeclarator":
+      return (
+        bindingContains(declaration, node) &&
+        !(
+          (identifier === "require" || identifier === "module") &&
+          program &&
+          !declaration.init &&
+          isVarDeclarator(declaration)
+        )
+      );
+    case "FunctionDeclaration":
+    case "TSDeclareFunction":
+    case "ClassDeclaration":
+      return isWithin(node, declaration.parent);
+    default:
+      return true;
+  }
 }
 
 function isVarDeclarator(declarator: NodeOf<"VariableDeclarator">): boolean {

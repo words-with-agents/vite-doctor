@@ -74,3 +74,34 @@ test.each([
 ])("module syntax of %s", (source, expected) => {
   expect(hasRuntimeModuleSyntax(parseModule("index.ts", source).program)).toBe(expected);
 });
+
+test("reads each require() against the declarations in scope at that call", () => {
+  const source = [
+    "require('a');",
+    "{ let require = load; require('hidden'); { require('hidden'); } }",
+    "require('b');",
+    "(function () { require('hidden'); if (enabled) { var require = load; } })();",
+    "(function () { { const require = load; } require('c'); })();",
+    "var require;",
+    "require('d');",
+  ].join("\n");
+  expect(edges(source, true)).toMatchObject(
+    ["a", "b", "c", "d"].map((specifier) => ({ specifier, required: true })),
+  );
+});
+
+test("requires only the loads before the first statement that leaves the body", () => {
+  const source = [
+    "(function () { require('a'); if (done) return; require('b'); require('c'); })();",
+    "require('d');",
+    "throw new Error();",
+    "require('e');",
+  ].join("\n");
+  expect(edges(source, true)).toMatchObject([
+    { specifier: "a", required: true },
+    { specifier: "b", required: false },
+    { specifier: "c", required: false },
+    { specifier: "d", required: true },
+    { specifier: "e", required: false },
+  ]);
+});

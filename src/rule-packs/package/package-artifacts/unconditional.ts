@@ -8,6 +8,7 @@ import {
   isIdentifierNamed,
   childNodes,
 } from "../../../core/ast.js";
+import { memoEntry } from "../../../core/internal/request-values-bindings.js";
 import {
   isImmediateInvocation,
   isAbsentOrUndefined,
@@ -534,13 +535,40 @@ function leavesNodeConditional(node: Node, parent: Node, dynamic: boolean): bool
   );
 }
 
+interface StatementScan {
+  checked: number;
+  found: boolean;
+}
+
+const abruptScans = new WeakMap<readonly Node[], StatementScan>();
+const possiblyAbruptScans = new WeakMap<readonly Node[], StatementScan>();
+
+/**
+ * Whether a statement before `end` matches. `scans` keeps how far each body was read, so the loads
+ * in one body read each statement once.
+ */
+function anyBefore(
+  statements: readonly Node[],
+  end: number,
+  scans: WeakMap<readonly Node[], StatementScan>,
+  matches: (statement: Node) => boolean,
+): boolean {
+  const scan = memoEntry(scans, statements, () => ({ checked: 0, found: false }));
+  while (!scan.found && scan.checked < end) scan.found = matches(statements[scan.checked++]);
+  return scan.found && scan.checked <= end;
+}
+
 export function isUnconditional(
   node: NodeOf<"CallExpression" | "ImportExpression">,
   dynamic: boolean,
 ): boolean {
   const awaited = awaitedChain(node, dynamic);
   if (!awaited) return false;
-  for (let parent: Node | null | undefined = node.parent; parent; parent = parent.parent) {
+  for (
+    let child: Node = node, parent: Node | null | undefined = node.parent;
+    parent;
+    child = parent, parent = parent.parent
+  ) {
     if (hasAbruptPredecessor(node, parent)) return false;
     if (leavesNodeConditional(node, parent, dynamic)) return false;
     if (
@@ -549,20 +577,24 @@ export function isUnconditional(
       parent.type === "StaticBlock"
     ) {
       const statements: readonly Node[] = parent.body;
-      const index = statements.findIndex((statement) => isWithin(node, statement));
+      const index = statements.indexOf(child);
+      // An exported declaration skips its export statement, so it is checked against the whole body
+      // but the last statement.
+      const end = index < 0 ? statements.length - 1 : index;
       if (
         awaited.immediate &&
         parent.type === "BlockStatement" &&
         isFunctionLike(parent.parent) &&
-        statements.slice(0, index).some((statement) => !isNonAbruptStatement(statement))
+        anyBefore(statements, end, possiblyAbruptScans, (item) => !isNonAbruptStatement(item))
       )
         return false;
       if (
-        statements
-          .slice(0, index)
-          .some(
-            (statement) => isDefinitelyAbrupt(statement) || hasAbruptCompletion(statement, false),
-          )
+        anyBefore(
+          statements,
+          end,
+          abruptScans,
+          (item) => isDefinitelyAbrupt(item) || hasAbruptCompletion(item, false),
+        )
       )
         return false;
     }
