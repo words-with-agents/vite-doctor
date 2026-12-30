@@ -20,7 +20,7 @@ const CODE = /^[A-Za-z][\w-]{0,63}$/;
 export class RuntimeDiagnosticReports {
   private readonly reports = new Map<string, RuntimeFrameworkDiagnostic>();
   private readonly invalidatedTransforms = new WeakSet<object>();
-  private lastTrace: { key: string; mappings: string; trace: TraceMap } | undefined;
+  private traces: { key: string; mappings: string; trace: TraceMap }[] = [];
   private closed = false;
   private readonly onReport = (payload: unknown) => void this.receive(payload);
 
@@ -62,16 +62,18 @@ export class RuntimeDiagnosticReports {
   }
 
   /**
-   * Decodes `map` once for a run of reports from the same file. One map is kept, so a page that
-   * reports from many files does not hold every decoded map in memory.
+   * Decodes `map` once while reports come from the same file or alternate between two. Only the
+   * two most recently used maps are kept, so a page that reports from many files does not hold
+   * every decoded map in memory.
    */
   private readonly traceMap = (map: EncodedSourceMap, file: string): TraceMap => {
+    const { mappings } = map;
     const key = JSON.stringify([file, map.sourceRoot, map.sources]);
-    const last = this.lastTrace;
-    if (last?.key === key && last.mappings === map.mappings) return last.trace;
-    const trace = new TraceMap(map, file);
-    this.lastTrace = { key, mappings: map.mappings, trace };
-    return trace;
+    const kept = this.traces.find((entry) => entry.key === key && entry.mappings === mappings);
+    const latest = kept ?? { key, mappings, trace: new TraceMap(map, file) };
+    const other = this.traces.find((entry) => entry.key !== key);
+    this.traces = other ? [latest, other] : [latest];
+    return latest.trace;
   };
 
   private async receive(payload: unknown) {
