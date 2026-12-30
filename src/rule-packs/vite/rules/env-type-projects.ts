@@ -190,12 +190,16 @@ function trimSourceFile(
   source: ts.SourceFile,
   target: ts.ScriptTarget | ts.CreateSourceFileOptions,
 ): ts.SourceFile {
-  // `parseDiagnostics` is internal. A statement cut from a file with syntax errors can parse differently.
-  const { fileName, parseDiagnostics, statements, text } = source as ts.SourceFile & {
-    parseDiagnostics?: ts.Diagnostic[];
-  };
+  const { fileName, statements, text } = source;
   // JSX and JavaScript files also load files through syntax inside other statements.
-  if (parseDiagnostics?.length !== 0 || !/\.[cm]?ts$/.test(fileName)) return source;
+  if (!/\.[cm]?ts$/.test(fileName)) return source;
+  // A cut statement can parse differently after syntax errors. Only trim when TypeScript confirms a clean parse.
+  if (
+    !("parseDiagnostics" in source) ||
+    !Array.isArray(source.parseDiagnostics) ||
+    source.parseDiagnostics.length !== 0
+  )
+    return source;
   const kept = statements.filter(
     (statement) =>
       typescript.isExportDeclaration(statement) ||
