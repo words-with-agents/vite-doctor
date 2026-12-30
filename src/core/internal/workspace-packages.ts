@@ -134,6 +134,19 @@ export function nuxtInventoryOwner(
   );
 }
 
+/**
+ * The package root that owns the run's `project.nuxt`. An explicit Nuxt run with several nested
+ * Nuxt apps treats the workspace root as the owner.
+ */
+export function nuxtOwnerRoot(
+  packages: readonly WorkspacePackage[],
+  framework: DoctorFramework,
+  requested: "auto" | DoctorFramework = "auto",
+): string | undefined {
+  if (framework !== "nuxt") return undefined;
+  return nuxtInventoryOwner(packages)?.root ?? (requested === "nuxt" ? "." : undefined);
+}
+
 /** The package whose `package.json` resolves the run framework's runtime graph. */
 export function runtimeGraphPackage(
   packages: readonly WorkspacePackage[],
