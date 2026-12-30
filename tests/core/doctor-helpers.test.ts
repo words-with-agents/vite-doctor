@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import type { ScriptAstNodeOf, SourceFileHandle } from "../../src/core/primitives.ts";
+import { parentOf } from "../../src/core/ast.ts";
 import { createHelpers } from "../../src/core/internal/doctor-helpers/index.ts";
 import { parseScript } from "../../src/core/internal/script.ts";
 import { runVisitor } from "../../src/core/internal/rule-runner.ts";
@@ -160,6 +161,67 @@ test("client-only callers are found through calls, values and shorthand properti
   expect(
     windows.map((id) => helpers.isClientOnlyExecutionContext(id, source, { vueSfc: false })),
   ).toEqual([true, true, false, false, true]);
+});
+
+test("a chain of callers is followed once per function", async () => {
+  const visits = async (depth: number, call: (name: string) => string) => {
+    const source = [
+      "function f0() { window.a; }",
+      ...Array.from({ length: depth }, (_, i) => `function f${i + 1}() { ${call(`f${i}`)}; }`),
+      `f${depth}();`,
+    ].join("\n");
+    const [id] = await identifiersNamed(source, ["window"]);
+    let program = id as object;
+    for (let parent = parentOf(id); parent; parent = parentOf(parent)) program = parent;
+    const body = Reflect.get(program, "body");
+    let reads = 0;
+    Object.defineProperty(program, "body", {
+      configurable: true,
+      enumerable: true,
+      get: () => (reads++, body),
+    });
+    expect(createHelpers().isClientOnlyExecutionContext(id, source)).toBe(false);
+    return reads;
+  };
+  for (const call of [
+    (name: string) => `${name}()`,
+    (name: string) => `setTimeout(${name})`,
+    (name: string) => `setTimeout(() => ${name}())`,
+  ]) {
+    const short = await visits(5, call);
+    expect(short).toBeGreaterThan(0);
+    expect(await visits(10, call)).toBeLessThanOrEqual(short * 2);
+  }
+});
+
+test("caller chains keep setters, cycles, nested functions and mixed callers apart", async () => {
+  const source = [
+    'import { computed, onMounted } from "vue";',
+    "function a() { window.a; }",
+    "const model = computed({ get: () => 1, set: () => a() });",
+    "onMounted(() => { model.value = 2; });",
+    "function b() { window.b; }",
+    "const shared = computed({ get: () => 1, set: () => b() });",
+    "shared.value = 2;",
+    "function c() { window.c; d(); }",
+    "function d() { c(); }",
+    "onMounted(d);",
+    "function e() { window.e; f(); }",
+    "function f() { e(); }",
+    "f();",
+    "function g() { window.g; }",
+    "function outer() { function inner() { g(); } inner(); }",
+    "onMounted(outer);",
+    "function h() { window.h; }",
+    "function viaClient() { h(); }",
+    "function viaServer() { h(); }",
+    "onMounted(viaClient); viaServer();",
+  ].join("\n");
+  const helpers = createHelpers();
+  const windows = await identifiersNamed(source, ["window"]);
+  expect(
+    windows.map((id) => helpers.isClientOnlyExecutionContext(id, source, { vueSfc: false })),
+  ).toEqual([true, false, true, false, true, false]);
 });
 
 test("callee and node names cover member chains, literals and a bare callee object", async () => {

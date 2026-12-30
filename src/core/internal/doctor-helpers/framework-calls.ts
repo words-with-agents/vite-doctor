@@ -88,13 +88,6 @@ export function isRateLimiterCall(call: CallExpression, nuxt?: NuxtProjectInfo):
   return !!source && /^lodash(?:-es)?\/(?:debounce|throttle)(?:\.js)?$/.test(source);
 }
 
-export const TIMER_CALLBACK_CALLEES = new Set([
-  "setTimeout",
-  "setInterval",
-  "requestAnimationFrame",
-  "requestIdleCallback",
-]);
-
 export function isVueCall(node: MaybeNode, api: string): boolean {
   if (node?.type !== "CallExpression") return false;
   const callee = unwrapExpression(node.callee, TYPE_AND_PARENS);
