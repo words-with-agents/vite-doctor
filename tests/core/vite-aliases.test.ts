@@ -102,6 +102,34 @@ test("a package Vite config can enable paths from the root tsconfig", async () =
   ).toEqual(["apps/web/src/main.ts @/cart -> lib/cart.ts"]);
 });
 
+test("an exact tsconfig path wins over wildcards, and the longest wildcard prefix wins the rest", async () => {
+  expect(
+    await edges({
+      "vite.config.ts": enablePaths,
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          paths: {
+            "@/*": ["./lib/*"],
+            "@/shop/*": ["./shop/*"],
+            "@/shop/cart": ["./exact/cart.ts"],
+          },
+        },
+      }),
+      "src/main.ts": 'import "@/shop/cart"; import "@/shop/price"; import "@/value";',
+      "exact/cart.ts": "export {};",
+      "shop/cart.ts": "export {};",
+      "shop/price.ts": "export {};",
+      "lib/value.ts": "export {};",
+      "lib/shop/cart.ts": "export {};",
+      "lib/shop/price.ts": "export {};",
+    }),
+  ).toEqual([
+    "src/main.ts @/shop/cart -> exact/cart.ts",
+    "src/main.ts @/shop/price -> shop/price.ts",
+    "src/main.ts @/value -> lib/value.ts",
+  ]);
+});
+
 test("an unreadable package alias blocks both the root alias and the workspace heuristic", async () => {
   expect(
     await edges({
