@@ -171,6 +171,27 @@ describe('rules', () => {
     ).toEqual(["VITEST0003", "VITEST0003"]);
   });
 
+  test("skips tests registered inside inline, named, shared and disabled test callbacks", async () => {
+    expect(
+      await codes(`
+function named() { test('in named', () => { console.log(1) }) }
+test('named', named)
+const shared = () => { describe('group', () => { test('in shared', () => { console.log(1) }) }) }
+test('shared once', shared)
+test('shared twice', shared)
+test.skip('disabled', () => { test('in disabled', () => { console.log(1) }) })
+test('inline', () => { [1].forEach(() => { test('in inline', () => { console.log(1) }) }) })
+`),
+    ).toEqual([]);
+    expect(
+      await codes(`
+function helper() { test('in helper', () => { console.log(1) }) }
+helper()
+test.skip('later', () => { test('in later', () => { console.log(1) }) })
+`),
+    ).toEqual(["VITEST0003"]);
+  });
+
   test("stays quiet for type tests, throws, outer state writes and nested tests", async () => {
     expect(
       await codes(`
