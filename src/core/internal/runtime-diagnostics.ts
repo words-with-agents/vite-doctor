@@ -16,10 +16,15 @@ export function reportRuntimeFrameworkDiagnostics(session: ScanSession): void {
   const evidence = session.project.runtimeEvidence?.[FRAMEWORK_DIAGNOSTICS_EVIDENCE];
   const reports = isRecord(evidence) ? evidence.reports : undefined;
   if (!Array.isArray(reports)) return;
+  const lineStartsByFile = new Map<string, number[]>();
   for (const report of reports.filter(isRuntimeFrameworkDiagnostic)) {
     const location = report.location;
     const file = location?.file ?? session.root;
-    const range = location?.line ? rangeAt(sourceTextFor(session, file), location) : undefined;
+    let lineStarts = lineStartsByFile.get(file);
+    if (!lineStarts) lineStartsByFile.set(file, (lineStarts = [0]));
+    const range = location?.line
+      ? rangeAt(sourceTextFor(session, file), location, lineStarts)
+      : undefined;
     const gap =
       report.locationGap ??
       (location?.line && !range
@@ -83,18 +88,22 @@ function suggestion({ code, fix, docs }: RuntimeFrameworkDiagnostic): string {
   return `The framework reported no fix for ${code}; read its message and the reported call site.`;
 }
 
-/** The identifier or token that starts at the reported position. */
+/**
+ * The identifier or token that starts at the reported position. `lineStarts` grows only up to the
+ * furthest line reported in this source, so a lone report near the top doesn't index the whole file.
+ */
 function rangeAt(
   source: string | null,
   { line, column = 1 }: { line?: number; column?: number },
+  lineStarts: number[],
 ): SourceRange | undefined {
   if (source === null || !line) return undefined;
-  let start = 0;
-  for (let current = 1; current < line; current++) {
-    const next = source.indexOf("\n", start);
+  while (lineStarts.length < line) {
+    const next = source.indexOf("\n", lineStarts[lineStarts.length - 1]);
     if (next === -1) return undefined;
-    start = next + 1;
+    lineStarts.push(next + 1);
   }
+  const start = line > 1 ? lineStarts[Math.ceil(line) - 1] : 0;
   const lineEnd = source.indexOf("\n", start);
   const offset = start + column - 1;
   if (offset > (lineEnd === -1 ? source.length : lineEnd)) return undefined;
