@@ -35,17 +35,18 @@ const pnpmArgs = (args) => (packageManager ? [packageManager, ...args] : args);
 try {
   mkdirSync(packDirectory);
   mkdirSync(fixture);
-  // Packing writes the bundled dependency list into package.json, which the repository does not track.
-  const manifest = readFileSync(join(root, "package.json"), "utf8");
-  try {
-    execFileSync(pnpmCommand, pnpmArgs(["pack", "--pack-destination", packDirectory]), {
-      cwd: root,
-      env,
-      stdio: "pipe",
-    });
-  } finally {
-    writeFileSync(join(root, "package.json"), manifest);
-  }
+  const manifestPath = join(root, "package.json");
+  const manifest = readFileSync(manifestPath, "utf8");
+  execFileSync(pnpmCommand, pnpmArgs(["pack", "--pack-destination", packDirectory]), {
+    cwd: root,
+    env,
+    stdio: "pipe",
+  });
+  assert.equal(
+    readFileSync(manifestPath, "utf8"),
+    manifest,
+    "packing leaves package.json unchanged",
+  );
   const archive = readdirSync(packDirectory).find((file) => file.endsWith(".tgz"));
   if (!archive) throw new Error("pnpm pack did not produce a tarball.");
   const tarball = join(packDirectory, archive);
