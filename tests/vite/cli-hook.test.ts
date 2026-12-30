@@ -318,6 +318,22 @@ test(
 );
 
 test(
+  "a resumed session reads the cache but does not wait to create one",
+  () => {
+    const root = project();
+    const start = { session_id: "resumed", hook_event_name: "SessionStart" };
+    const first = hook(root, start);
+    const store = join(root, ".vite-doctor/cache/store.json");
+    expect(existsSync(store)).toBe(true);
+    rmSync(store);
+
+    expect(context(hook(root, start).stdout)).toBe(context(first.stdout));
+    expect(readdirSync(join(root, ".vite-doctor/cache"))).toEqual(["hook-sessions"]);
+  },
+  timeout,
+);
+
+test(
   "Stop checks work the session committed",
   () => {
     const root = project();

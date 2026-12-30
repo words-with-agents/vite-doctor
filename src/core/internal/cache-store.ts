@@ -13,7 +13,7 @@ import { resolve } from "pathe";
 import type { Diagnostic, FileFacts, ProjectInfo } from "../primitives.js";
 import type { RuleInputs } from "./rule-inputs.js";
 import type { SourceInventoryMemo } from "./source-inventory.js";
-import { removeAbandonedTemporaries, writeFileAtomic } from "./atomic-write.js";
+import { removeAbandonedTemporaries, stageFileAtomic, type StagedFile } from "./atomic-write.js";
 import {
   acquireStoreLock,
   assertCacheDirectory,
@@ -81,6 +81,12 @@ function isStoredCall(value: unknown): value is StoredCall {
 interface PersistOptions {
   files: number;
   activeRuleKeys?: ReadonlySet<string>;
+}
+
+/** A store written beside the current one. Call one of the two, once. */
+export interface StagedStore {
+  replace(): void;
+  discard(): void;
 }
 
 export interface CachedFile {
@@ -426,12 +432,24 @@ export class DoctorCache implements SourceInventoryMemo {
    * `activeRuleKeys`.
    */
   persist(options: PersistOptions): void {
-    if (!this.enabled || this.poisoned) return;
-    if (pendingWrites) pendingWrites.push(() => this.persistNow(options));
-    else this.persistNow(options);
+    this.stage(options)?.replace();
   }
 
-  private persistNow({ files, activeRuleKeys }: PersistOptions): void {
+  /**
+   * Writes the store beside the current one now, while the run still has memory for it, and
+   * leaves the wait for the disk to `replace`.
+   */
+  stage(options: PersistOptions): StagedStore | undefined {
+    if (!this.enabled || this.poisoned) return undefined;
+    const pending = pendingWrites;
+    if (!pending) return this.stageNow(options);
+    return {
+      replace: () => void pending.push(() => this.stageNow(options)?.replace()),
+      discard() {},
+    };
+  }
+
+  private stageNow({ files, activeRuleKeys }: PersistOptions): StagedStore | undefined {
     this.stats.at = this.startedAt;
     this.stats.files = files;
     const loaded = this.loaded;
@@ -446,38 +464,69 @@ export class DoctorCache implements SourceInventoryMemo {
       Object.keys(loaded.generated ?? {}).some((path) => !Object.hasOwn(this.generated, path))
     )
       this.dirty = true;
-    if (this.dirty) this.write();
+    return this.dirty ? this.write() : undefined;
   }
 
-  private write(): void {
+  /** Cache writes are best-effort and must not change Diagnostics. */
+  private write(): StagedStore | undefined {
     let lock: { fd: number; path: string } | undefined;
-    try {
-      const path = this.storePath();
-      const index = JSON.stringify(this.buildIndex());
-      const facts = this.factsSection();
-      mkdirSync(this.dir, { recursive: true });
+    // Runs once the data is on disk, so other writers are locked out for the rename only.
+    const shouldReplace = () => {
       lock = acquireStoreLock(this.root, this.dir);
-      // Only the lock holder writes the store, so any temporary file here belongs to a dead run.
-      removeAbandonedTemporaries(path);
-      // A retained run may report before this deferred write executes. Another Doctor process
-      // can write a newer store in that gap; never replace it with this run's older snapshot.
-      if (fileSignature(path) !== this.loadedStoreSignature) return;
-      const written = writeFileAtomic(path, storePieces(index, facts.pieces), { mode: 0o600 });
-      // A retained index is parsed back from what was written, so it shares nothing with this
-      // run. The written inode's stats keep a store another writer renamed over it untrusted.
-      const retained: unknown = residentStores ? JSON.parse(index) : undefined;
-      if (written && facts.text !== undefined && isStoreIndex(retained))
-        retainStore(
-          path,
-          { index: retained, factsText: facts.text, facts: facts.parsed },
-          signatureOf(written),
-        );
-    } catch (error) {
-      if (error instanceof UnrecognizedStoreLockError) console.warn(error.message);
-      // Cache writes are best-effort and must not change Diagnostics.
-    } finally {
-      if (lock) releaseStoreLock(lock);
+      // Another Doctor process can write a newer store after this run loaded its own; never
+      // replace it with this run's older snapshot.
+      return !this.poisoned && fileSignature(this.storePath()) === this.loadedStoreSignature;
+    };
+    try {
+      const { staged, retain } = this.stageStore(shouldReplace);
+      return {
+        replace() {
+          try {
+            const written = staged.replace();
+            if (written) retain?.(written);
+          } catch (error) {
+            if (error instanceof UnrecognizedStoreLockError) console.warn(error.message);
+          } finally {
+            if (lock) releaseStoreLock(lock);
+          }
+        },
+        discard: () => staged.discard(),
+      };
+    } catch {
+      return undefined;
     }
+  }
+
+  /** `retain` holds the store's text, so a one-shot run, which may be short of memory, has none. */
+  private stageStore(shouldReplace: () => boolean): {
+    staged: StagedFile;
+    retain?: (written: Stats) => void;
+  } {
+    const path = this.storePath();
+    const index = JSON.stringify(this.buildIndex());
+    const facts = this.factsSection();
+    mkdirSync(this.dir, { recursive: true });
+    removeAbandonedTemporaries(path);
+    const staged = stageFileAtomic(path, storePieces(index, facts.pieces), {
+      mode: 0o600,
+      shouldReplace,
+    });
+    const { text, parsed } = facts;
+    if (!residentStores || text === undefined) return { staged };
+    return {
+      staged,
+      retain(written) {
+        // A retained index is parsed back from what was written, so it shares nothing with this
+        // run. The written inode's stats keep a store another writer renamed over it untrusted.
+        const retained: unknown = JSON.parse(index);
+        if (isStoreIndex(retained))
+          retainStore(
+            path,
+            { index: retained, factsText: text, facts: parsed },
+            signatureOf(written),
+          );
+      },
+    };
   }
 
   private keepInactiveResults(loaded: StoreIndex, active: ReadonlySet<string>): void {

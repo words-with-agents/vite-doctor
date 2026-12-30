@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { processIsAlive } from "./cache-directory.js";
 
 const TEMPORARY_INFIX = ".vite-doctor-";
 
@@ -38,14 +39,38 @@ export function writeFileAtomic(
   data: string | Iterable<string>,
   options: AtomicWriteOptions = {},
 ): Stats | undefined {
+  return stageFileAtomic(path, data, options).replace();
+}
+
+/** A `writeFileAtomic` stopped before it waits for the disk. Call one of the two, once. */
+export interface StagedFile {
+  replace(): Stats | undefined;
+  discard(): void;
+}
+
+export function stageFileAtomic(
+  path: string,
+  data: string | Iterable<string>,
+  options: AtomicWriteOptions = {},
+): StagedFile {
   const sibling = openSibling(path, options);
   try {
     writeSibling(sibling, data, options);
-    fsyncSync(sibling.fd);
-    return replaceWithSibling(sibling, path, options);
-  } finally {
+  } catch (error) {
     closeSibling(sibling);
+    throw error;
   }
+  return {
+    replace() {
+      try {
+        fsyncSync(sibling.fd);
+        return replaceWithSibling(sibling, path, options);
+      } finally {
+        closeSibling(sibling);
+      }
+    },
+    discard: () => closeSibling(sibling),
+  };
 }
 
 /** `writeFileAtomic` that waits for the disk off the main thread, so several files can flush at once. */
@@ -109,12 +134,16 @@ function closeSibling({ path, fd, renamed }: Sibling): void {
 
 /**
  * Removes the sibling files that writers of `path` left when they were killed between write and
- * rename. Only call it while no other process can be writing `path`, such as under its lock.
+ * rename. A writer in another PID namespace looks dead here; losing its file only fails its rename.
  */
 export function removeAbandonedTemporaries(path: string): void {
   const dir = dirname(path);
   const prefix = `${basename(path)}${TEMPORARY_INFIX}`;
   for (const entry of readdirSync(dir))
-    if (entry.startsWith(prefix) && entry.endsWith(".tmp"))
+    if (
+      entry.startsWith(prefix) &&
+      entry.endsWith(".tmp") &&
+      !processIsAlive(Number.parseInt(entry.slice(prefix.length), 10))
+    )
       rmSync(join(dir, entry), { force: true });
 }

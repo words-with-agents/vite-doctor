@@ -84,8 +84,11 @@ export function addMetadataCommands(
           explicitConfig ? resolve(root, explicitConfig) : (await declarativeConfig(root))?.file,
         );
       });
+      // A reader that closes the pipe early, such as `head`, ends the process inside the write.
+      process.once("exit", save);
       // A pipe can still have buffered output when the synchronous cache write starts.
       await new Promise<void>((done) => writeStdout(formatInventoryReport(report, format), done));
+      process.off("exit", save);
       save();
     });
   for (const option of inventory.options) if (option.negated) option.config.default = undefined;

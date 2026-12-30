@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { expect, test } from "vite-plus/test";
-import { writeFileAtomic } from "../../src/core/internal/atomic-write.ts";
+import { stageFileAtomic, writeFileAtomic } from "../../src/core/internal/atomic-write.ts";
 
 function withDirectory(run: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), "doctor-atomic-write-"));
@@ -29,6 +29,20 @@ test("writes data given in pieces in order", () => {
     const file = join(dir, "state.json");
     writeFileAtomic(file, ["é", "", "new"]);
     expect(readFileSync(file, "utf8")).toBe("énew");
+    expect(readdirSync(dir)).toEqual(["state.json"]);
+  });
+});
+
+test("a staged file changes nothing until it replaces, and discards cleanly", () => {
+  withDirectory((dir) => {
+    const file = join(dir, "state.json");
+    writeFileSync(file, "old");
+    const discarded = stageFileAtomic(file, "discarded");
+    const staged = stageFileAtomic(file, "new");
+    expect(readFileSync(file, "utf8")).toBe("old");
+    discarded.discard();
+    staged.replace();
+    expect(readFileSync(file, "utf8")).toBe("new");
     expect(readdirSync(dir)).toEqual(["state.json"]);
   });
 });

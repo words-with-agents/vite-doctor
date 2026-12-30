@@ -8,10 +8,11 @@ import type {
 } from "./core/index.js";
 import { sessionAutoImportBundles } from "./core/internal/auto-import-edges.js";
 import { componentUsageGraph } from "./core/internal/component-inventory.js";
-import { parseSourceFiles } from "./core/internal/facts.js";
+import { parseSourceFiles, sourceFacts } from "./core/internal/facts.js";
+import type { StagedStore } from "./core/internal/cache-store.js";
 import {
   createScanSession,
-  persistScanCache,
+  stageScanCache,
   type ScanSession,
 } from "./core/internal/scan-session.js";
 import { importGraphInventory } from "./core/internal/workspace-graph.js";
@@ -105,26 +106,31 @@ const RUN_CONFIG_KEYS = new Set([
 /**
  * Collects Project Inventory through the same session a Doctor Run starts with, without running
  * Rules. `file` is an absolute path inside `options.root`. Call `save` once the report is printed,
- * so a slow or failed cache write cannot lose it.
+ * so a slow disk cannot delay it.
  */
 export async function createInventoryReport(
   options: DoctorRunOptions,
   file?: string,
 ): Promise<{ report: InventoryReport; save: () => void }> {
   const session = await createScanSession(await viteDoctorRunOptions(options));
-  const report = await inventoryReport(session, file);
-  return {
-    report,
-    save() {
-      // A store that exists holds Rule results this run did not check, and rewriting it for a few
-      // edited files costs more than parsing them again.
-      if (!session.cache.hasStore()) persistScanCache(session);
-    },
-  };
+  await parseSourceFiles(session);
+  let store: StagedStore | undefined;
+  // A store that exists holds Rule results this run did not check, and rewriting it for a few
+  // edited files costs more than parsing them again. The graphs need the memory a write takes, so
+  // the write comes first and only the wait for the disk is left to `save`.
+  if (!session.cache.hasStore()) {
+    session.facts = await sourceFacts(session);
+    store = stageScanCache(session);
+  }
+  try {
+    return { report: await inventoryReport(session, file), save: () => store?.replace() };
+  } catch (error) {
+    store?.discard();
+    throw error;
+  }
 }
 
 async function inventoryReport(session: ScanSession, file?: string): Promise<InventoryReport> {
-  await parseSourceFiles(session);
   const graph = await importGraphInventory(session);
   const components = await componentUsageGraph(session);
   const registrations = nuxtRegistrations(session.project.nuxt);

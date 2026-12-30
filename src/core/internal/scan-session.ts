@@ -46,6 +46,7 @@ import {
   DoctorCache,
   type GraphSummary,
   readCacheStatus,
+  type StagedStore,
 } from "./cache-store.js";
 import { validateConfigAnalyses } from "./analyses.js";
 import { validateConfigGuards } from "./declared-guards.js";
@@ -402,10 +403,14 @@ export async function runPhase(
 }
 
 export function persistScanCache(session: ScanSession): void {
+  stageScanCache(session)?.replace();
+}
+
+export function stageScanCache(session: ScanSession): StagedStore | undefined {
   const { options } = session;
   // Scoped-report runs and Rule subset runs skip work, so they keep the results they did not touch.
   const subset = Boolean(options.rules) || Boolean(options.analyses) || session.scopedReport;
-  session.cache.persist({
+  return session.cache.stage({
     files: session.files.length + session.testFiles.length,
     activeRuleKeys: subset
       ? new Set(
