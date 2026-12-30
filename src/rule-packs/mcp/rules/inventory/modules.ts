@@ -34,17 +34,20 @@ import type { McpLibrary } from "../shared.js";
 export const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 export const AUTO_IMPORT_UTIL = /(?:^|\/)(?:server|shared)\/utils\//;
 
-export interface ParsedModule {
+interface ModuleBindings {
+  readonly scope: ScriptScope | null;
+  /** Value references keyed by identifier offset in the source AST. */
+  readonly references: Map<number, ScopeReference>;
+  /** Readable `const` initializers keyed by their binding identifier offset. */
+  readonly constants: Map<number, Expression>;
+  readonly stableFunctions: Set<number>;
+}
+
+export interface ParsedModule extends ModuleBindings {
   file: string;
   displayPath: string;
   text: string;
   program: Program;
-  scope: ScriptScope | null;
-  /** Value references keyed by identifier offset in the source AST. */
-  references: Map<number, ScopeReference>;
-  /** Readable `const` initializers keyed by their binding identifier offset. */
-  constants: Map<number, Expression>;
-  stableFunctions: Set<number>;
   /** Exported top-level `const` initializers and function declarations by exported name. */
   exportedConstants: Map<string, Expression | FunctionNode>;
 }
@@ -130,54 +133,28 @@ export function loadModule(
     modules.byPath.set(file, null);
     return null;
   }
-  let scope: ScriptScope | null = null;
-  const references = new Map<number, ScopeReference>();
-  try {
-    scope = parseScriptScope(text, {
-      dialect: file.endsWith(".tsx") ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : "jsx",
-      sourceType: "module",
-    });
-    for (const reference of scope.references.values()) {
-      if (reference.isValueReference) references.set(reference.identifier.range[0], reference);
-    }
-  } catch {
-    // Without scope evidence, neither tool callees nor annotation bindings are readable.
-    scope = null;
-    references.clear();
-  }
+  let read: ModuleBindings | undefined;
+  // The auto-import index loads every utils file for its export names and reads few of their scopes.
+  const bindings = () => (read ??= readBindings(file, text, program));
   const module: ParsedModule = {
     file,
     displayPath: displayPath ?? file.slice(modules.root.length + 1),
     text,
     program,
-    scope,
-    references,
-    constants: new Map(),
-    stableFunctions: new Set(),
+    get scope() {
+      return bindings().scope;
+    },
+    get references() {
+      return bindings().references;
+    },
+    get constants() {
+      return bindings().constants;
+    },
+    get stableFunctions() {
+      return bindings().stableFunctions;
+    },
     exportedConstants: new Map(),
   };
-  for (const lexicalScope of scope?.scopeManager.scopes ?? []) {
-    for (const variable of lexicalScope.variables) {
-      const runtimeDefinitions = variable.defs.filter(
-        (definition) => definition.node.type !== "TSDeclareFunction",
-      );
-      const [definition] = runtimeDefinitions;
-      if (
-        runtimeDefinitions.length === 1 &&
-        definition.type === "FunctionName" &&
-        definition.node.type === "FunctionDeclaration" &&
-        !variable.references.some((reference) => reference.isWrite())
-      )
-        module.stableFunctions.add(definition.node.range[0]);
-    }
-  }
-  walk(program, (node) => {
-    if (node.type !== "VariableDeclaration" || node.kind !== "const") return;
-    for (const declarator of node.declarations) {
-      if (declarator.id.type === "Identifier" && declarator.init)
-        module.constants.set(declarator.id.start, declarator.init);
-    }
-  });
   for (const statement of program.body) {
     if (statement.type !== "ExportNamedDeclaration") continue;
     const declaration = statement.declaration;
@@ -193,6 +170,49 @@ export function loadModule(
   }
   modules.byPath.set(file, module);
   return module;
+}
+
+function readBindings(file: string, text: string, program: Program): ModuleBindings {
+  let scope: ScriptScope | null = null;
+  const references = new Map<number, ScopeReference>();
+  try {
+    scope = parseScriptScope(text, {
+      dialect: file.endsWith(".tsx") ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : "jsx",
+      sourceType: "module",
+    });
+    for (const reference of scope.references.values()) {
+      if (reference.isValueReference) references.set(reference.identifier.range[0], reference);
+    }
+  } catch {
+    // Without scope evidence, neither tool callees nor annotation bindings are readable.
+    scope = null;
+    references.clear();
+  }
+  const constants = new Map<number, Expression>();
+  const stableFunctions = new Set<number>();
+  for (const lexicalScope of scope?.scopeManager.scopes ?? []) {
+    for (const variable of lexicalScope.variables) {
+      const runtimeDefinitions = variable.defs.filter(
+        (definition) => definition.node.type !== "TSDeclareFunction",
+      );
+      const [definition] = runtimeDefinitions;
+      if (
+        runtimeDefinitions.length === 1 &&
+        definition.type === "FunctionName" &&
+        definition.node.type === "FunctionDeclaration" &&
+        !variable.references.some((reference) => reference.isWrite())
+      )
+        stableFunctions.add(definition.node.range[0]);
+    }
+  }
+  walk(program, (node) => {
+    if (node.type !== "VariableDeclaration" || node.kind !== "const") return;
+    for (const declarator of node.declarations) {
+      if (declarator.id.type === "Identifier" && declarator.init)
+        constants.set(declarator.id.start, declarator.init);
+    }
+  });
+  return { scope, references, constants, stableFunctions };
 }
 
 export interface ToolCall {
