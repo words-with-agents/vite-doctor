@@ -2,7 +2,13 @@ import { propertyName, type Node, type NodeOf } from "../../../../core/ast.js";
 import { expression } from "../local-evidence.js";
 import { stableBinding } from "./guards.js";
 import { literalKeys } from "./keys.js";
-import { type InheritedKeyState, type KeyKind, PROTOTYPE_NAMES, type RecordKind } from "./state.js";
+import {
+  type InheritedKeyState,
+  type KeyKind,
+  PROTOTYPE_NAMES,
+  type RecordKind,
+  remember,
+} from "./state.js";
 
 export function globalReference(
   state: InheritedKeyState,
@@ -156,14 +162,16 @@ function typeMembers(
 function nullPrototype(state: InheritedKeyState, node: Node | null | undefined): boolean {
   const value = expression(node, true);
   if (value?.type === "ObjectExpression")
-    return value.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        !property.computed &&
-        !property.shorthand &&
-        propertyName(property) === "__proto__" &&
-        property.value.type === "Literal" &&
-        property.value.value === null,
+    return remember(state.nullPrototypes, value, (table) =>
+      table.properties.some(
+        (property) =>
+          property.type === "Property" &&
+          !property.computed &&
+          !property.shorthand &&
+          propertyName(property) === "__proto__" &&
+          property.value.type === "Literal" &&
+          property.value.value === null,
+      ),
     );
   if (value?.type !== "CallExpression") return false;
   const callee = expression(value.callee);

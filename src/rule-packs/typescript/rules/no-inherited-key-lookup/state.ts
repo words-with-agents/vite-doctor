@@ -25,9 +25,22 @@ export type InheritedKeyState = {
   /** Type aliases and interfaces declared at the top level, by name. */
   types: Map<string, NodeOf<"TSTypeAliasDeclaration" | "TSInterfaceDeclaration">[]>;
   lookups: Lookup[];
+  /** Facts about one table or enum, kept because every read of it asks again. */
+  nullPrototypes: Map<NodeOf<"ObjectExpression">, boolean>;
+  literalKeys: Map<NodeOf<"ObjectExpression">, boolean>;
+  /** The computed `[Keys.NAME]` keys of a table, by `NAME`. */
+  memberKeys: Map<NodeOf<"ObjectExpression">, Map<string, Node[]>>;
+  enumMembers: Map<NodeOf<"TSEnumDeclaration">, Map<unknown, NodeOf<"TSEnumMember">>>;
   /** The Vue SFC template, whose expressions are outside the script AST. */
   template: { content?: string; src?: string } | null | undefined;
 };
+
+/** `facts.get(node)`, computed on the first call. */
+export function remember<K, V>(facts: Map<K, V>, node: K, compute: (node: K) => V): V {
+  let fact = facts.get(node);
+  if (fact === undefined) facts.set(node, (fact = compute(node)));
+  return fact;
+}
 
 export const ITERATION_METHODS = new Set([
   "every",

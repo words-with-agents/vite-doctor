@@ -31,6 +31,10 @@ export function unit(text: string) {
 }`,
   ],
   [
+    "two enums whose members share a name and are both keys of the table",
+    "import { A, B } from './keys'\nconst table: Record<string, number> = { [A.X]: 1, [B.X]: 2 }\nexport const all = [table[A.X], table[B.X]]",
+  ],
+  [
     "an enum member that the table defines as its own key (pipipi-pikachu/PPTist src/configs/shapes.ts:829)",
     `import { ShapePathFormulasKeys } from '@/types/slides'
 export const SHAPE_PATH_FORMULAS: Record<string, { formula: (w: number, h: number, v: number[]) => string }> = {
@@ -199,6 +203,25 @@ export function read() {
   enum Keys { A = 'toString' }
   return table[Keys.A]
 }`,
+  ],
+  [
+    "a member of another enum after the table's own member was read",
+    "import { A, B } from './keys'\nconst table: Record<string, number> = { [A.X]: 1 }\nexport const all = [table[A.X], table[B.X]]",
+  ],
+  [
+    "a shadowing enum after the outer enum was read",
+    `enum Keys { A = 'a' }
+const table: Record<string, number> = { a: 1 }
+export const outer = table[Keys.A]
+export function read() {
+  enum Keys { A = 'toString' }
+  return table[Keys.A]
+}`,
+  ],
+  [
+    "a null-prototype table that is replaced, next to one that is not",
+    `export function kept(key: string) { const table = { __proto__: null, a: 1 }; return table[key] }
+export function replaced(key: string) { let table = { __proto__: null, a: 1 }; table = { a: 1 }; return table[key] }`,
   ],
   [
     "an enum member the table does not define",
