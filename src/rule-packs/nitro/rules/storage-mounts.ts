@@ -59,7 +59,8 @@ const NITRO_2_NON_NODE = /^(?:cloudflare(?:-|$)|deno$|deno-deploy$|vercel-edge$)
 const SCRIPT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const MODULE_SCRIPT = /\.(?:[cm]?js|[cm]?ts)$/;
 const MAX_MODULE_FILES = 400;
-const VITEHUB_GENERATED = /(?:^|\/)(?:\.vitehub\/nitro|\.nuxt\/vitehub)\/[^/]+\/[^/]+\.[cm]?[jt]s$/;
+const VITEHUB_GENERATED =
+  /(?:^|\/)(?:\.vitehub\/(?:nuxt-build\/)?nitro|\.nuxt\/vitehub)\/[^/]+\/[^/]+\.[cm]?[jt]s$/;
 
 /**
  * The storage mounts a production build gets from config, recorded in the Project Inventory as
