@@ -227,19 +227,18 @@ describe("with a current Nuxt manifest", () => {
     expect(inventory?.complete).toBe(complete);
   });
 
-  test.each([".vitehub/nitro/rate-limit/plugin.ts", ".nuxt/vitehub/agent/webhook-queue-plugin.ts"])(
-    "treats the ViteHub plugin %s that is not written yet as mounting nothing",
-    async (plugin) => {
-      const { diagnostics, inventory } = await run({
-        ...files,
-        ".nuxt/doctor.manifest.json": manifest({ nitroPlugins: [plugin] }),
-      });
-      expect(diagnostics).toEqual([
-        { code: "NITRO0034", file: "server/api/stats.get.ts", line: 3 },
-      ]);
-      expect(inventory?.complete).toBe(true);
-    },
-  );
+  test.each([
+    ".vitehub/nitro/rate-limit/plugin.ts",
+    ".vitehub/nuxt-build/nitro/blob/plugin.ts",
+    ".nuxt/vitehub/agent/webhook-queue-plugin.ts",
+  ])("treats the ViteHub plugin %s that is not written yet as mounting nothing", async (plugin) => {
+    const { diagnostics, inventory } = await run({
+      ...files,
+      ".nuxt/doctor.manifest.json": manifest({ nitroPlugins: [plugin] }),
+    });
+    expect(diagnostics).toEqual([{ code: "NITRO0034", file: "server/api/stats.get.ts", line: 3 }]);
+    expect(inventory?.complete).toBe(true);
+  });
 
   test("still reads a ViteHub plugin that exists", async () => {
     const { inventory } = await run({
