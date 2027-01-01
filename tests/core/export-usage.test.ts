@@ -1,10 +1,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "pathe";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { createRule, type ExportUsage } from "../../src/core/index.ts";
+import { analyzeScript } from "../../src/core/internal/script-scope.ts";
 import { runViteDoctor } from "../../src/doctor.ts";
 import { fixtureExtension } from "./fixture-extension.ts";
+
+vi.mock("../../src/core/internal/script-scope.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/core/internal/script-scope.ts")>();
+  return { ...original, analyzeScript: vi.fn(original.analyzeScript) };
+});
 
 interface RunOptions {
   framework?: "vue" | "nuxt";
@@ -405,6 +411,25 @@ test("keeps the set open for an importer that Doctor cannot read", async () => {
     const [usage] = await usageOf({ "src/lib.ts": target, ...extra }, [["src/lib.ts", "fn"]]);
     expect(usage.open, label).toEqual(["unseen-importer"]);
   }
+});
+
+test("does not parse test files once an unseen importer leaves every export open", async () => {
+  const testSource = "import { fn } from '../src/lib'\nfn()\n";
+  const files = { "src/lib.ts": target, "tests/lib.test.ts": testSource };
+  const parsedTest = () =>
+    vi.mocked(analyzeScript).mock.calls.some(([source]) => source === testSource);
+
+  vi.mocked(analyzeScript).mockClear();
+  await usageOf(files, [["src/lib.ts", "fn"]]);
+  expect(parsedTest()).toBe(true);
+
+  vi.mocked(analyzeScript).mockClear();
+  const [usage] = await usageOf(
+    { ...files, "src/loader.ts": "export const load = (name: string) => import(name)\n" },
+    [["src/lib.ts", "fn"]],
+  );
+  expect(usage.open).toEqual(["unseen-importer"]);
+  expect(parsedTest()).toBe(false);
 });
 
 test("keeps the set open for a use that is not a call", async () => {
