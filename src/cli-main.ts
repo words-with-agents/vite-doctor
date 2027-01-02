@@ -95,7 +95,8 @@ async function runCommand(
   }
 }
 
-function wrapHelp(help: string, width = 80): string {
+function wrapHelp(help: string): string {
+  const width = 80;
   const out: string[] = [];
   for (const raw of help.split("\n")) {
     const line = raw.trimEnd();
@@ -105,16 +106,15 @@ function wrapHelp(help: string, width = 80): string {
     }
     const match = /^( {2}\S+(?:\s+\S+)*? {2,})(.*)$/.exec(line);
     const indent = match ? " ".repeat(Math.min(match[1].length, 32)) : "";
-    let current = match ? match[1] : "";
+    let current = match?.[1] ?? "";
     for (const word of (match ? match[2] : line).split(/\s+/)) {
       if (!word) continue;
-      if (!current.trim()) {
-        current += word;
-      } else if (current.length + 1 + word.length <= width) {
-        current += ` ${word}`;
-      } else {
+      const separator = current && !current.endsWith(" ") ? " " : "";
+      if (current && current.length + separator.length + word.length > width) {
         out.push(current.trimEnd());
-        current = `${indent}${word}`;
+        current = indent + word;
+      } else {
+        current += separator + word;
       }
     }
     if (current.trim()) out.push(current.trimEnd());

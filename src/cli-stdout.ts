@@ -2,7 +2,14 @@ type Write = typeof process.stdout.write;
 
 type ReportWrite = (chunk: string | Uint8Array, done?: () => void) => boolean;
 let reportWrite: ReportWrite | undefined;
-let epipeGuarded = false;
+
+export function holdProcessStdout(): void {
+  holdStdout();
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(141);
+    if (process.stdout.listenerCount("error") === 1) throw error;
+  });
+}
 
 /**
  * Keeps stdout for Doctor's own output. While Doctor holds it, anything else written to stdout,
@@ -11,16 +18,6 @@ let epipeGuarded = false;
  * the outer one.
  */
 export function holdStdout(): () => void {
-  if (!epipeGuarded) {
-    epipeGuarded = true;
-    process.stdout.on("error", (error: NodeJS.ErrnoException) => {
-      if (error.code === "EPIPE") {
-        if (process.stdout.listenerCount("error") === 1) process.exit(141);
-        return;
-      }
-      if (process.stdout.listenerCount("error") === 1) throw error;
-    });
-  }
   if (reportWrite) return () => {};
   const own = Object.getOwnPropertyDescriptor(process.stdout, "write");
   reportWrite = process.stdout.write.bind(process.stdout);
