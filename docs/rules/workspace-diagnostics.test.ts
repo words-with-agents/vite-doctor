@@ -187,8 +187,15 @@ test.each(cases)(
   },
 );
 
-test("workspace explain does not expose internal or unknown codes", () => {
-  expect(explainRule([], "DOC0012", "json")).toBe("");
+test("explain answers for a thrown Doctor code without a reference page", () => {
+  expect(JSON.parse(explainRule([], "DOC0012", "json"))).toMatchObject({
+    id: "doctor/internal/duplicate-diagnostic-code",
+    diagnostics: [{ code: "DOC0012" }],
+  });
+  expect(getDiagnosticDocuments().some((item) => item.code === "DOC0012")).toBe(false);
+});
+
+test("explain does not expose unknown codes", () => {
   expect(explainRule([], "DOES_NOT_EXIST", "agent")).toBe("");
   expect(explainRule([], "constructor", "json")).toBe("");
   expect(explainRule([], "__proto__", "agent")).toBe("");
