@@ -153,7 +153,9 @@ export function writeCliError(
     return;
   }
   const text = failure.kind === "internal" ? `Vite Doctor crashed: ${message}` : message;
-  process.stderr.write(`${failure.code ? `[${failure.code}] ${text}` : text}\n`);
+  const line = failure.code ? `[${failure.code}] ${text}` : text;
+  const needsHelp = failure.kind === "invocation" && !message.includes("--help");
+  process.stderr.write(needsHelp ? `${line}\nRun vite-doctor --help for options.\n` : `${line}\n`);
 }
 
 export function isDirectory(path: string): boolean {
