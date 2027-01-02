@@ -12,6 +12,7 @@ import {
 import { expect, test, vi } from "vite-plus/test";
 import { main } from "../../src/cli.ts";
 import { FINGERPRINT_SCHEME } from "../../src/core/diagnostic-constants.ts";
+import { doctorDiagnosticEntries } from "../../src/core/diagnostic-registry.ts";
 import { viteDoctorExtensions, viteDoctorRulePacks } from "../../src/doctor.ts";
 import { formatMigrationReport } from "../../src/migration.ts";
 import { doctor } from "../../src/plugin.ts";
@@ -1480,6 +1481,29 @@ for (const [state, stateCode] of Object.entries(STATE_CODES)) console.log(state,
       }
     },
   );
+});
+
+test.each(["DOC0025", "doctor/baseline/invalid-input"])(
+  "CLI explains the invalid baseline error by %s",
+  async (diagnostic) => {
+    const result = await runCli(["explain", diagnostic, "--format", "agent"], findRepoRoot());
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.output)).toMatchObject({
+      schema: "vite-doctor.explain/v1",
+      status: "ready",
+      id: "doctor/baseline/invalid-input",
+      diagnosticCodes: ["DOC0025"],
+      recommendedReplacement: expect.stringContaining("--update-baseline"),
+    });
+  },
+);
+
+test("CLI explains every Diagnostic Code Doctor owns", async () => {
+  for (const { code, ruleId } of doctorDiagnosticEntries) {
+    const result = await runCli(["explain", code, "--format", "agent"], findRepoRoot());
+    expect(result.code, code).toBe(0);
+    expect(JSON.parse(result.output), code).toMatchObject({ status: "ready", id: ruleId });
+  }
 });
 
 test.each(["DOC0039", "doctor/baseline/resolved-entries"])(

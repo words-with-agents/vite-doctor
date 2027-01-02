@@ -1,7 +1,7 @@
 import { defineDiagnostics } from "nostics";
 import type { UnknownRuleHookReason } from "./internal/rule-hooks.js";
 
-export const doctorInternalDiagnostics = defineDiagnostics({
+const definitions = {
   codes: {
     DOC0012: {
       why: (params: { code: string }) => `Duplicate Doctor diagnostic code "${params.code}".`,
@@ -94,7 +94,7 @@ export const doctorInternalDiagnostics = defineDiagnostics({
     DOC0025: {
       why: (params: { file: string; reason: string }) =>
         `Invalid Doctor baseline "${params.file}": ${params.reason}`,
-      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged: fix it or delete it, run the update again, and commit the result.",
+      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged or in a format Doctor does not read: fix it or delete it, run the update again, and commit the result.",
     },
     DOC0026: {
       why: (params: { kind: string; name: string }) =>
@@ -144,7 +144,16 @@ export const doctorInternalDiagnostics = defineDiagnostics({
       fix: (params: UnknownRuleHook) => unknownRuleHookFix(params),
     },
   },
-});
+};
+
+export const doctorInternalDiagnostics = defineDiagnostics(definitions);
+
+/** The fix of a thrown Diagnostic Code when it is the same for every failure. */
+export function internalDiagnosticFix(code: string): string | undefined {
+  const codes: Readonly<Record<string, { fix: unknown } | undefined>> = definitions.codes;
+  const fix = codes[code]?.fix;
+  return typeof fix === "string" ? fix : undefined;
+}
 
 interface PresetSuggestion {
   entry: string;
