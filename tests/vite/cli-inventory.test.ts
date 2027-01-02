@@ -285,7 +285,9 @@ test(
     };`;
     vi.stubEnv("NODE_OPTIONS", `--import=data:text/javascript,${encodeURIComponent(preload)}`);
     try {
-      expect((await inventory("--format", "json")).status).toBe(1);
+      const run = await inventory("--format", "json");
+      expect(run.status).toBe(141);
+      expect(run.stderr).toBe("");
       expect(readdirSync(cache)).toEqual(["store.json"]);
     } finally {
       vi.unstubAllEnvs();

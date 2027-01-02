@@ -95,12 +95,39 @@ async function runCommand(
   }
 }
 
+function wrapHelp(help: string): string {
+  const width = 80;
+  const out: string[] = [];
+  for (const raw of help.split("\n")) {
+    const line = raw.trimEnd();
+    if (line.length <= width) {
+      out.push(line);
+      continue;
+    }
+    const match = /^( {2}\S+(?:\s+\S+)*? {2,})(.*)$/.exec(line);
+    const indent = match ? " ".repeat(Math.min(match[1].length, 32)) : "";
+    let current = match?.[1] ?? "";
+    for (const word of (match ? match[2] : line).split(/\s+/)) {
+      if (!word) continue;
+      const separator = current && !current.endsWith(" ") ? " " : "";
+      if (current && current.length + separator.length + word.length > width) {
+        out.push(current.trimEnd());
+        current = indent + word;
+      } else {
+        current += separator + word;
+      }
+    }
+    if (current.trim()) out.push(current.trimEnd());
+  }
+  return out.join("\n");
+}
+
 /** cac prints help through console.info; route it through the held stdout instead. */
 function writeHelpToStdout(cli: ReturnType<typeof cac>): void {
   const outputHelp = cli.outputHelp.bind(cli);
   cli.outputHelp = () => {
     const info = console.info;
-    console.info = (help: string) => writeStdout(`${help}\n`);
+    console.info = (help: string) => writeStdout(`${wrapHelp(help)}\n`);
     try {
       outputHelp();
     } finally {

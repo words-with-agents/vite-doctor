@@ -3,6 +3,14 @@ type Write = typeof process.stdout.write;
 type ReportWrite = (chunk: string | Uint8Array, done?: () => void) => boolean;
 let reportWrite: ReportWrite | undefined;
 
+export function holdProcessStdout(): void {
+  holdStdout();
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(141);
+    if (process.stdout.listenerCount("error") === 1) throw error;
+  });
+}
+
 /**
  * Keeps stdout for Doctor's own output. While Doctor holds it, anything else written to stdout,
  * such as a config, a Vite plugin, or daisyUI's banner from @shadcn/lint's Tailwind worker, goes
