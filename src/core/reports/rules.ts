@@ -5,6 +5,8 @@ import {
 } from "../diagnostic-code-map.js";
 import { DOCTOR_DIAGNOSTICS_DOCS_BASE } from "../diagnostic-constants.js";
 import { diagnosticMetadataByCode, diagnosticMetadataByRuleId } from "../diagnostic-metadata.js";
+import { doctorDiagnosticEntries } from "../diagnostic-registry.js";
+import { internalDiagnosticFix } from "../internal-diagnostic-handles.js";
 
 /** Each documented Rule's Diagnostic Codes, read by any Rule id. */
 const documentedCodeLists: Readonly<Record<string, readonly string[] | undefined>> =
@@ -49,7 +51,7 @@ export function explainRule(
     );
   if (!match) {
     const metadata = diagnosticMetadataByCode.get(ruleId) ?? diagnosticMetadataByRuleId.get(ruleId);
-    if (!metadata) return "";
+    if (!metadata) return explainDoctorDiagnostic(ruleId, format);
     const diagnosticCodes = [metadata.code];
     const meta = {
       id: metadata.ruleId,
@@ -120,6 +122,45 @@ export function explainRule(
       `Diagnostics: ${diagnosticCodes.join(", ")}`,
       ...diagnostics.flatMap((diagnostic) => (diagnostic.docs ? [`Docs: ${diagnostic.docs}`] : [])),
       meta.docsUrl ? `Reference: ${meta.docsUrl}` : undefined,
+    ]
+      .filter(Boolean)
+      .join("\n") + "\n"
+  );
+}
+
+/** Doctor's own codes that have no Rule: the errors it throws and the Diagnostics it reports itself. */
+function explainDoctorDiagnostic(
+  key: string,
+  format: Exclude<DoctorReportFormat, "sarif">,
+): string {
+  const entry = doctorDiagnosticEntries.find((item) => item.code === key || item.ruleId === key);
+  if (!entry) return "";
+  const thrown = "docs" in entry;
+  const external = entry.code === "DOC9999";
+  const docs = thrown || external ? undefined : diagnosticReferenceUrl(entry.code);
+  const payload = {
+    id: entry.ruleId,
+    description: thrown
+      ? "Doctor throws this error and the run stops; the CLI exits with code 2. The error message names the file or setting and what is wrong with it."
+      : external
+        ? "Doctor uses this code when an external Rule provides none. Check the reporting Rule for the cause and fix safety."
+        : "Doctor reports this Diagnostic itself, outside the Rule Packs.",
+    recommendedReplacement: internalDiagnosticFix(entry.code),
+    fixable: external ? undefined : "fixable" in entry ? entry.fixable : "no",
+    diagnosticCodes: [entry.code],
+    diagnostics: [{ code: entry.code, docs }],
+  };
+  if (format === "json") return `${JSON.stringify(payload, null, 2)}\n`;
+  if (format === "agent") {
+    return `${JSON.stringify({ schema: "vite-doctor.explain/v1", status: "ready", ...payload })}\n`;
+  }
+  return (
+    [
+      payload.id,
+      payload.description,
+      payload.recommendedReplacement ? `Prefer: ${payload.recommendedReplacement}` : undefined,
+      `Diagnostics: ${entry.code}`,
+      docs ? `Docs: ${docs}` : undefined,
     ]
       .filter(Boolean)
       .join("\n") + "\n"

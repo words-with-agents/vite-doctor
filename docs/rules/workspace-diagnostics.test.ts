@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.js";
+import { doctorDiagnosticEntries } from "../../src/core/diagnostic-registry.js";
 import { explainRule } from "../../src/core/reports.js";
 import {
   diagnosticsCollectionSource,
@@ -187,8 +188,36 @@ test.each(cases)(
   },
 );
 
-test("workspace explain does not expose internal or unknown codes", () => {
-  expect(explainRule([], "DOC0012", "json")).toBe("");
+test("explain answers for a thrown Doctor code without a reference page", () => {
+  expect(JSON.parse(explainRule([], "DOC0012", "json"))).toMatchObject({
+    id: "doctor/internal/duplicate-diagnostic-code",
+    diagnostics: [{ code: "DOC0012" }],
+  });
+  expect(getDiagnosticDocuments().some((item) => item.code === "DOC0012")).toBe(false);
+});
+
+test("explain leaves the fix safety of DOC9999 to the external Rule", () => {
+  const explanation = JSON.parse(explainRule([], "DOC9999", "agent"));
+  expect(explanation.description).toContain("external Rule");
+  expect(explanation).not.toHaveProperty("fixable");
+  expect(explanation.diagnostics).toEqual([{ code: "DOC9999" }]);
+  expect(explainRule([], explanation.id)).not.toContain("Docs:");
+});
+
+test("explain states the fix safety each Doctor reference page documents", () => {
+  const documented = getDiagnosticDocuments().filter((item) =>
+    doctorDiagnosticEntries.some((entry) => entry.code === item.code),
+  );
+  expect(documented.map((item) => item.code)).toEqual(
+    expect.arrayContaining(["DOC0036", "DOC0037"]),
+  );
+  for (const document of documented) {
+    const explanation = JSON.parse(explainRule([], document.code, "json"));
+    expect(explanation.fixable, document.code).toBe(document.fixable);
+  }
+});
+
+test("explain does not expose unknown codes", () => {
   expect(explainRule([], "DOES_NOT_EXIST", "agent")).toBe("");
   expect(explainRule([], "constructor", "json")).toBe("");
   expect(explainRule([], "__proto__", "agent")).toBe("");
