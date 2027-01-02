@@ -94,7 +94,7 @@ const definitions = {
     DOC0025: {
       why: (params: { file: string; reason: string }) =>
         `Invalid Doctor baseline "${params.file}": ${params.reason}`,
-      fix: "Regenerate the baseline with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. If that run fails the same way, the file is damaged or in a format Doctor does not read: fix it or delete it, run the update again, and commit the result.",
+      fix: "Check the reported reason first. For read errors, check the path and permissions. If packages select the same file, use distinct baseline paths. For outdated baselines, regenerate with a full Doctor Run: vite-doctor . --baseline <file> --update-baseline. Only if the file is damaged or in an unsupported format, fix it or delete it before regenerating. Commit the updated baseline.",
     },
     DOC0026: {
       why: (params: { kind: string; name: string }) =>

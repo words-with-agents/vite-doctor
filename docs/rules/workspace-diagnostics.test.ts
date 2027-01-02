@@ -196,6 +196,14 @@ test("explain answers for a thrown Doctor code without a reference page", () => 
   expect(getDiagnosticDocuments().some((item) => item.code === "DOC0012")).toBe(false);
 });
 
+test("explain leaves the fix safety of DOC9999 to the external Rule", () => {
+  const explanation = JSON.parse(explainRule([], "DOC9999", "agent"));
+  expect(explanation.description).toContain("external Rule");
+  expect(explanation).not.toHaveProperty("fixable");
+  expect(explanation.diagnostics).toEqual([{ code: "DOC9999" }]);
+  expect(explainRule([], explanation.id)).not.toContain("Docs:");
+});
+
 test("explain states the fix safety each Doctor reference page documents", () => {
   const documented = getDiagnosticDocuments().filter((item) =>
     doctorDiagnosticEntries.some((entry) => entry.code === item.code),

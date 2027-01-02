@@ -1488,6 +1488,7 @@ test.each(["DOC0025", "doctor/baseline/invalid-input"])(
   async (diagnostic) => {
     const result = await runCli(["explain", diagnostic, "--format", "agent"], findRepoRoot());
     expect(result.code).toBe(0);
+    expect(JSON.parse(result.output).recommendedReplacement).toContain("permissions");
     expect(JSON.parse(result.output)).toMatchObject({
       schema: "vite-doctor.explain/v1",
       status: "ready",
