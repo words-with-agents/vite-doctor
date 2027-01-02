@@ -142,7 +142,7 @@ function explainDoctorDiagnostic(
       ? "Doctor throws this error and the run stops; the CLI exits with code 2. The error message names the file or setting and what is wrong with it."
       : "Doctor reports this Diagnostic itself, outside the Rule Packs.",
     recommendedReplacement: internalDiagnosticFix(entry.code),
-    fixable: "no" as const,
+    fixable: "fixable" in entry ? entry.fixable : ("no" as const),
     diagnosticCodes: [entry.code],
     diagnostics: [
       { code: entry.code, docs: thrown ? undefined : diagnosticReferenceUrl(entry.code) },

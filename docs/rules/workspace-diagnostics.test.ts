@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { runViteDoctor } from "../../src/doctor.js";
+import { doctorDiagnosticEntries } from "../../src/core/diagnostic-registry.js";
 import { explainRule } from "../../src/core/reports.js";
 import {
   diagnosticsCollectionSource,
@@ -193,6 +194,19 @@ test("explain answers for a thrown Doctor code without a reference page", () => 
     diagnostics: [{ code: "DOC0012" }],
   });
   expect(getDiagnosticDocuments().some((item) => item.code === "DOC0012")).toBe(false);
+});
+
+test("explain states the fix safety each Doctor reference page documents", () => {
+  const documented = getDiagnosticDocuments().filter((item) =>
+    doctorDiagnosticEntries.some((entry) => entry.code === item.code),
+  );
+  expect(documented.map((item) => item.code)).toEqual(
+    expect.arrayContaining(["DOC0036", "DOC0037"]),
+  );
+  for (const document of documented) {
+    const explanation = JSON.parse(explainRule([], document.code, "json"));
+    expect(explanation.fixable, document.code).toBe(document.fixable);
+  }
 });
 
 test("explain does not expose unknown codes", () => {
