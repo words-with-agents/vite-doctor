@@ -10,9 +10,12 @@ describe("CLI text error next step and 80-column help", () => {
       return true;
     }) as typeof process.stderr.write);
     try {
-      writeCliError("Unknown option `--bogus-flag`", "text", { kind: "invocation" });
-      expect(stderr).toContain("Unknown option `--bogus-flag`");
+      writeCliError("Unknown option `--helpp`", "text", { kind: "invocation" });
+      expect(stderr).toContain("Unknown option `--helpp`");
       expect(stderr).toContain("vite-doctor --help");
+      stderr = "";
+      writeCliError("Try --help.", "text");
+      expect(stderr).toBe("Try --help.\n");
     } finally {
       spy.mockRestore();
     }
