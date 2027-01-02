@@ -284,6 +284,8 @@ function createIndex(session: ScanSession, graph: ImportGraph): InternalExportUs
   for (const file of new Set([...graph.files, ...testFiles])) {
     const text = session.ruleInputs.text(file);
     if (text && REGISTERS_IMPORTS.test(text)) registerPaths(registered, file, text);
+    // Every export is already open, so parsing more importers could not change an answer.
+    if (hasUnseenImporter) continue;
     if (testFiles.has(file)) {
       if (text === undefined) markUnseenImporter();
       else if (text)
