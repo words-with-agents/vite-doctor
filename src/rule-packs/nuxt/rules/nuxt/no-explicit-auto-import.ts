@@ -58,7 +58,9 @@ export const noExplicitAutoImport = createRule({
         ctx.report(
           diagnostics.NUXT0036({
             why: `This imports symbols that ${registry.owner} is configured to auto-import in this file.`,
-            fix: "Remove the explicit import when all specifiers are auto-imported.",
+            fix: all
+              ? "Remove this import."
+              : `Remove ${listFormat.format(specifiers.map((specifier) => `\`${specifier.local.name}\``))} from this import and keep its other specifiers.`,
           }),
           {
             range: ctx.range(node),
@@ -82,6 +84,8 @@ export const noExplicitAutoImport = createRule({
     };
   },
 });
+
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
 
 interface AutoImportRegistry {
   owner: "Nuxt" | "Nitro";
